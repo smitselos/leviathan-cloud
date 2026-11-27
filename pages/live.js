@@ -1,7 +1,8 @@
 // pages/live.js — Δημόσια σελίδα live παρουσίασης
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
+import { toEmbedUrl } from '../lib/embed';
 
 const TAG_COLORS = [
   { bg:'#ede9fe', text:'#6d28d9' }, { bg:'#dcfce7', text:'#15803d' },
@@ -10,29 +11,7 @@ const TAG_COLORS = [
 ];
 const tagColor = (t) => TAG_COLORS[Math.abs([...t].reduce((a,c)=>a+c.charCodeAt(0),0)) % TAG_COLORS.length];
 
-// Μετατροπή YouTube link → embed μορφή (ώστε να φορτώνει σε iframe)
-// Καλύπτει: youtu.be/ID · youtube.com/watch?v=ID · /shorts/ID · /live/ID · ήδη /embed/
-function toEmbedUrl(url) {
-  if (!url) return url;
-  try {
-    const u = new URL(url);
-    const host = u.hostname.replace('www.', '');
-    let id = null;
-    if (host === 'youtu.be') id = u.pathname.slice(1);
-    else if (host.endsWith('youtube.com')) {
-      if (u.pathname === '/watch') id = u.searchParams.get('v');
-      else if (u.pathname.startsWith('/embed/')) return url; // ήδη embed
-      else if (u.pathname.startsWith('/shorts/')) id = u.pathname.split('/')[2];
-      else if (u.pathname.startsWith('/live/')) id = u.pathname.split('/')[2];
-    }
-    if (id) {
-      const t = u.searchParams.get('t') || u.searchParams.get('start');
-      const start = t ? `?start=${parseInt(t)||0}` : '';
-      return `https://www.youtube.com/embed/${id}${start}`;
-    }
-  } catch {}
-  return url;
-}
+// Μετατροπή συνδέσμων YouTube / Vimeo σε embed — κοινό helper (lib/embed.js)
 
 export default function LivePage() {
   const router = useRouter();
@@ -98,17 +77,20 @@ export default function LivePage() {
     } catch (e) {}
   }, [code, entered, lastUpdated, session]);
 
+  // Φόρτωση ΜΙΑ φορά (χωρίς επαναλαμβανόμενο έλεγχο). Για αλλαγές του
+  // εκπαιδευτικού ο μαθητής πατά το κουμπί 🔄 «Ανανέωση».
+  const fetchRef = useRef(fetchSession);
+  fetchRef.current = fetchSession;
   useEffect(() => {
     if (!entered) return;
-    fetchSession();
-    let iv = setInterval(fetchSession, 5000); // 5s αντί 3s — λιγότερο φορτίο
-    const onVis = () => {
-      clearInterval(iv);
-      if (!document.hidden) { fetchSession(); iv = setInterval(fetchSession, 5000); }
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
-  }, [entered, fetchSession]);
+    fetchRef.current();
+  }, [entered, code]);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try { await fetchRef.current(); } finally { setTimeout(() => setRefreshing(false), 600); }
+  };
 
   // Έξοδος από το live: αν υπάρχει ιστορικό (ήρθες από την εφαρμογή) γύρνα πίσω·
   // αλλιώς (π.χ. άνοιξες απευθείας σύνδεσμο ?code=) πήγαινε στην οθόνη κωδικού.
@@ -131,10 +113,7 @@ export default function LivePage() {
           <link rel="manifest" href="/manifest.json" />
         </Head>
         <style>{css}</style>
-        <button onClick={()=>window.history.back()} title="Πίσω"
-          style={{ position:'fixed', top:14, left:14, width:38, height:38, background:'rgba(255,255,255,0.1)', border:'1px solid rgba(255,255,255,0.2)', borderRadius:12, cursor:'pointer', fontSize:17, color:'#ececec', display:'flex', alignItems:'center', justifyContent:'center' }}>←</button>
-        <button onClick={()=>window.history.forward()} title="Μπροστά"
-          style={{ position:'fixed', top:14, left:58, width:38, height:38, background:'rgba(255,255,255,0.1)', border:'1px solid rgba(255,255,255,0.2)', borderRadius:12, cursor:'pointer', fontSize:17, color:'#ececec', display:'flex', alignItems:'center', justifyContent:'center' }}>→</button>
+        <button onClick={goBack} title="Πίσω" style={S.floatBack}>←</button>
         <div style={S.entryCard}>
           <div style={{ fontSize:11, textTransform:'uppercase', letterSpacing:2, color:'#e8c96a', marginBottom:8 }}>ΛΕΒΙΑΘΑΝ</div>
           <h1 style={{ fontSize:24, fontWeight:700, color:'#1a1a1a', margin:'0 0 8px' }}>Live</h1>
@@ -167,12 +146,13 @@ export default function LivePage() {
         <style>{css}</style>
         <button onClick={goBack} title="Πίσω" style={S.floatBack}>←</button>
         <div style={{ color:'#e8c96a', fontSize:48, fontWeight:700, letterSpacing:'0.1em', marginBottom:12 }}>{code}</div>
-        <div style={{ color:'#8e8ea0', fontSize:14, marginBottom:32 }}>{error || 'Αναμονή παρουσίασης…'}</div>
+        <div style={{ color:'#8e8ea0', fontSize:14, marginBottom:32 }}>{error || 'Η παρουσίαση δεν έχει ξεκινήσει ακόμα — πάτα «Ανανέωση» όταν σου πει ο/η καθηγητής/τρια.'}</div>
         {!error && (
           <div style={{ display:'flex', gap:6 }}>
             {[0,1,2].map(i => <div key={i} style={{ width:8, height:8, borderRadius:'50%', background:'#e8c96a', opacity:0.4, animation:`pulse 1.4s ease-in-out ${i*0.2}s infinite` }} />)}
           </div>
         )}
+        {!error && <button onClick={refresh} disabled={refreshing} style={{ ...S.enterBtn, width:'auto', padding:'10px 24px', marginTop:24 }}>{refreshing ? '⏳ Έλεγχος…' : '🔄 Ανανέωση'}</button>}
         {error && <button onClick={()=>{setEntered(false);setError(null);setCode('');}} style={{ ...S.enterBtn, width:'auto', padding:'10px 24px', marginTop:10 }}>← Νέος κωδικός</button>}
         <style>{`@keyframes pulse{0%,100%{opacity:0.4;}50%{opacity:1;}}`}</style>
       </div>
@@ -197,10 +177,14 @@ export default function LivePage() {
 
       {/* Κουμπί εξόδου — πάντα ορατό πάνω από την παρουσίαση */}
       <button onClick={goBack} title="Πίσω / Έξοδος" style={S.floatBackLive}>←</button>
+      <button onClick={refresh} title="Ανανέωση — δες αν άλλαξε κάτι" aria-label="Ανανέωση"
+        style={{ ...S.floatBackLive, left:44, opacity: refreshing ? 0.6 : 1 }}>
+        <span style={{ display:'inline-block', animation: refreshing ? 'levspin 0.6s linear infinite' : 'none' }}>🔄</span>
+      </button>
 
       {/* Tab bar */}
       {hasLinks && (
-        <div style={{ display:'flex', background:'#1a1a1a', flexShrink:0, height:44, paddingLeft:46 }}>
+        <div style={{ display:'flex', background:'#1a1a1a', flexShrink:0, height:44, paddingLeft:84 }}>
           <button onClick={()=>setActiveTab('pdf')}
             style={{ ...S.tabBtn, borderBottom: activeTab==='pdf'?'2px solid #e8c96a':'2px solid transparent', color: activeTab==='pdf'?'#e8c96a':'#8e8ea0', fontWeight: activeTab==='pdf'?700:400 }}>
             📄 {session.title.length>30?session.title.slice(0,30)+'…':session.title}
@@ -296,7 +280,7 @@ function LiveFrame({ lnk }) {
   );
 }
 
-const css = `*{box-sizing:border-box;margin:0;padding:0;}html,body{margin:0;padding:0;}`;
+const css = `*{box-sizing:border-box;margin:0;padding:0;}html,body{margin:0;padding:0;}@keyframes levspin{to{transform:rotate(360deg);}}`;
 const S = {
   entryWrap: { minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center', background:'linear-gradient(135deg,#1a1a1a 0%,#2d2a1e 100%)', fontFamily:"-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif", padding:20 },
   entryCard: { background:'#fff', borderRadius:24, padding:'48px 40px', textAlign:'center', maxWidth:380, width:'100%', boxShadow:'0 20px 60px rgba(0,0,0,0.3)' },
