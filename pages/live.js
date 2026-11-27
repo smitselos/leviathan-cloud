@@ -62,7 +62,12 @@ export default function LivePage() {
     if (!code || !entered) return;
     try {
       const r = await fetch(`/api/live?code=${code}`);
-      if (r.status === 404) { setError('Δεν βρέθηκε παρουσίαση με αυτόν τον κωδικό.'); return; }
+      if (r.status === 404) {
+        // Αν ήδη έβλεπε παρουσίαση → τερματίστηκε· κλείσε την προβολή και δείξε μήνυμα
+        setError(session ? 'Η παρουσίαση τερματίστηκε.' : 'Δεν βρέθηκε παρουσίαση με αυτόν τον κωδικό.');
+        setSession(null);
+        return;
+      }
       const data = await r.json();
       if (data.updatedAt !== lastUpdated) {
         // Reset καρτελών ΜΟΝΟ στην πρώτη φόρτωση ή αν άλλαξε το κύριο περιεχόμενο.
