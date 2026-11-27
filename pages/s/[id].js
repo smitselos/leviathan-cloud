@@ -1,6 +1,7 @@
-// pages/s/[id].js — Σύντομος σύνδεσμος → δημόσια σελίδα εκπαιδευτικού
+// pages/s/[id].js — Σύντομος σύνδεσμος → σελίδα Τάξης εκπαιδευτικού
 // /s/smitselos → /class?teacher=smitselos@gmail.com
 // /s/user@school.gr → /class?teacher=user@school.gr
+// (Διατηρείται μόνο για συμβατότητα με παλιούς συνδέσμους/QR· η δημόσια σελίδα είναι πλέον το /class)
 import { useRouter } from 'next/router';
 import { useEffect } from 'react';
 

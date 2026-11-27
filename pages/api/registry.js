@@ -37,11 +37,19 @@ export default async function handler(req, res) {
           links: Array.isArray(f.links) ? f.links : (prev.links || []),
           published: typeof f.published === 'boolean' ? f.published : (prev.published || false),
           visibility: typeof f.visibility === 'string' ? f.visibility : (prev.visibility || 'none'),
+          publishedAt: f.publishedAt || prev.publishedAt || null, // σειρά «Απεσταλμένων» — να μη χάνεται σε re-POST
+          sentTo: f.sentTo || prev.sentTo || null, // ημερομηνία αποστολής ανά παραλήπτη
           pdfId: f.pdfId || prev.pdfId || null, // PDF αντίγραφο Office — να μη χάνεται σε re-POST
-          // Ταυτότητα «Δικτύου Κειμένων» — κοινό μητρώο με τη μεγάλη έκδοση, να ΜΗ χάνεται
+          // ── Ταυτότητα «Δικτύου Κειμένων»: πρέπει να ΕΠΙΒΙΩΝΕΙ σε κάθε re-POST ──
+          // Χωρίς αυτά, το συγχωνευμένο PDF «ξεχνά» σε ποιο δίκτυο ανήκει και το 🔄
+          // «δεν βρίσκει το δίκτυο κειμένων».
           networkId: f.networkId || prev.networkId || null,
           _isNetwork: typeof f._isNetwork === 'boolean' ? f._isNetwork : (prev._isNetwork || false),
           favorite: typeof f.favorite === 'boolean' ? f.favorite : (prev.favorite || false),
+          // Σύνδεσμος «Πολυμέσων» (βίντεο/ιστότοπος) + πεδία εφαρμογής — να μη χάνονται σε re-POST
+          linkUrl: typeof f.linkUrl === 'string' ? f.linkUrl : (prev.linkUrl || null),
+          ghUrl: f.ghUrl || prev.ghUrl || null,
+          isApp: typeof f.isApp === 'boolean' ? f.isApp : (prev.isApp || false),
           openCount: prev.openCount || 0,
           openedAt: prev.openedAt || null,
           addedAt: prev.addedAt || Date.now(),
@@ -61,6 +69,7 @@ export default async function handler(req, res) {
       const reg = await loadRegistry(drive);
       const idx = reg.files.findIndex((f) => f.id === id);
       if (idx === -1) return res.status(404).json({ error: 'File not found' });
+      // Ταυτότητα «Δικτύου Κειμένων» — να ΓΡΑΦΕΤΑΙ (αλλιώς το 🔄 δεν βρίσκει το δίκτυο)
       if (typeof networkId === 'string') reg.files[idx].networkId = networkId;
       if (typeof _isNetwork === 'boolean') reg.files[idx]._isNetwork = _isNetwork;
       if (Array.isArray(tags)) reg.files[idx].tags = tags;

@@ -1,23 +1,15 @@
-// pages/_app.js (Light)
+// pages/_app.js
 // Περιλαμβάνει: εγγραφή service worker + μπάνερ εγκατάστασης PWA (ενσωματωμένο, χωρίς import)
-// Το μπάνερ προσαρμόζεται στη διαδρομή: /class → «Τάξη», αλλιώς → «Λεβιάθαν»
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/router';
 import { SessionProvider } from 'next-auth/react';
 
-const DISMISS_KEY = 'leviathan-light-install-dismissed';
+const DISMISS_KEY = 'leviathan-install-dismissed';
 const DISMISS_DAYS = 7;
 
 function InstallPrompt() {
-  const router = useRouter();
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [show, setShow] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
-
-  // Branding ανά διαδρομή (όπως στο _document.js)
-  const isClass = router.pathname === '/class' || router.pathname.startsWith('/class/');
-  const appName = isClass ? 'Τάξη' : 'Λεβιάθαν';
-  const appIcon = isClass ? '/icon-class-192.png' : '/icon-192.png';
 
   useEffect(() => {
     // Ήδη εγκατεστημένο (standalone); → τίποτα
@@ -72,10 +64,10 @@ function InstallPrompt() {
       display: 'flex', alignItems: 'center', gap: 12,
       fontFamily: 'inherit', fontSize: 14, lineHeight: 1.45,
     }}>
-      <img src={appIcon} alt="" width={40} height={40}
+      <img src="/icon-192.png" alt="" width={40} height={40}
            style={{ borderRadius: 10, flexShrink: 0 }} />
       <div style={{ flex: 1 }}>
-        <strong style={{ display: 'block', marginBottom: 2 }}>{appName}</strong>
+        <strong style={{ display: 'block', marginBottom: 2 }}>ΛΕΒΙΑΘΑΝ Cloud</strong>
         {isIOS ? (
           <span>
             Εγκαταστήστε την εφαρμογή: πατήστε <strong>Κοινοποίηση</strong> (⬆︎)
