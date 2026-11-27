@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/router';
 import { toEmbedUrl } from '../lib/embed';
-import { mergeNetworkInBrowser, buildPdfWithQuestions } from '../lib/pdfClient';
+import { mergeNetworkInBrowser, buildPdfWithQuestions, fetchViewBlob, isHtmlName } from '../lib/pdfClient';
 
 // ── Energy Insights palette (από το παλιό ΛΕΒΙΑΘΑΝ) ──
 const PALETTE = {
@@ -174,19 +174,73 @@ async function printPdfBlob(blob, name, preWin) {
   document.body.appendChild(fr);
 }
 
-// Εκτύπωση αρχείου βιβλιοθήκης: το /api/file σερβίρει ΔΙΚΑ μας αρχεία με το token
-// του χρήστη και μετατρέπει Office → PDF on-the-fly — δουλεύει και για μη δημοσιευμένα.
+// Token Google του συνδεδεμένου χρήστη — ορίζεται σε κάθε render του Home,
+// ώστε οι βοηθητικές συναρτήσεις (εκτύπωση/προβολή) να μιλούν ΑΠΕΥΘΕΙΑΣ με το Drive.
+let _levToken = null;
+
+// Εκτύπωση αρχείου βιβλιοθήκης — ο browser παίρνει το αρχείο κατευθείαν από το Drive
+// (PDF ως έχει · Google Docs → PDF από το Google · Word → έτοιμο PDF «Live PDF»).
+// Ο server (/api/file) χρησιμοποιείται μόνο για HTML εφαρμογές ή αν αποτύχει ο browser.
+async function printFileViaServer(f, preWin) {
+  if (preWin && !preWin.closed) { preWin.location.href = '/api/file/' + f.id; return; }
+  const r = await fetch('/api/file/' + f.id);
+  if (!r.ok) throw new Error('αποτυχία λήψης του αρχείου');
+  await printPdfBlob(await r.blob(), f.name || 'αρχείο');
+}
 async function printFileById(f) {
-  // Safari (Mac): άνοιγμα του PDF απευθείας σε καρτέλα (συγχρονισμένα — δεν
-  // μπλοκάρεται ως popup) και εκτύπωση από τον native viewer με ⌘P.
-  if (isSafariDesktop()) { window.open('/api/file/' + f.id, '_blank'); return; }
+  const direct = !!_levToken && !isHtmlName(f.name, f.mimeType);
+  // Safari (Mac): προανοιγμένη καρτέλα (συγχρονισμένα — δεν μπλοκάρεται ως popup)
+  // όπου φορτώνεται το PDF για εκτύπωση από τον native viewer με ⌘P.
+  let preWin = null;
+  if (isSafariDesktop()) {
+    if (!direct) { window.open('/api/file/' + f.id, '_blank'); return; }
+    preWin = window.open('', '_blank');
+    if (preWin) preWin.document.write('<html><head><title>Εκτύπωση…</title></head><body style="display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;color:#888">⏳ Προετοιμασία…</body></html>');
+  }
   showPrintToast();
   try {
-    const r = await fetch('/api/file/' + f.id);
-    if (!r.ok) throw new Error('αποτυχία λήψης του αρχείου');
-    await printPdfBlob(await r.blob(), f.name || 'αρχείο');
-  } catch (e) { alert('Σφάλμα εκτύπωσης: ' + e.message); }
+    if (direct) {
+      try {
+        const blob = await fetchViewBlob(f.id, _levToken, { name: f.name, mimeType: f.mimeType });
+        if (!blob) throw new Error('html');
+        await printPdfBlob(blob, f.name || 'αρχείο', preWin);
+        return;
+      } catch (e) { /* εφεδρικά μέσω server */ }
+    }
+    await printFileViaServer(f, preWin);
+  } catch (e) { if (preWin) preWin.close(); alert('Σφάλμα εκτύπωσης: ' + e.message); }
   finally { hidePrintToast(); }
+}
+
+// Πλαίσιο προβολής αρχείου Drive ΧΩΡΙΣ τον server: το αρχείο φορτώνεται στον browser
+// (blob) και εμφανίζεται στο iframe. HTML εφαρμογές ή αποτυχία → /api/file (όπως πριν).
+function DriveFrame({ id, name, mimeType, style, title }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let url = null, alive = true;
+    setSrc(null);
+    if (!_levToken || isHtmlName(name, mimeType)) { setSrc('/api/file/' + id); return; }
+    fetchViewBlob(id, _levToken, { name, mimeType })
+      .then((b) => { if (!alive) return; if (!b) { setSrc('/api/file/' + id); return; } url = URL.createObjectURL(b); setSrc(url); })
+      .catch(() => { if (alive) setSrc('/api/file/' + id); });
+    return () => { alive = false; if (url) setTimeout(() => URL.revokeObjectURL(url), 1000); };
+  }, [id]);
+  if (!src) return <div style={{ ...style, display:'flex', alignItems:'center', justifyContent:'center', color:'#aeaeb8', fontSize:13 }}>⏳ Φόρτωση…</div>;
+  return <iframe src={src} style={style} title={title} />;
+}
+// Άνοιγμα σε νέα καρτέλα χωρίς τον server (προανοιγμένη καρτέλα → δεν μπλοκάρεται)
+async function openFileInTab(f) {
+  if (!_levToken || isHtmlName(f.name, f.mimeType)) { window.open('/api/file/' + f.id, '_blank'); return; }
+  const w = window.open('', '_blank');
+  if (w) w.document.write('<html><head><title>Φόρτωση…</title></head><body style="display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;color:#888">⏳ Φόρτωση…</body></html>');
+  try {
+    const b = await fetchViewBlob(f.id, _levToken, { name: f.name, mimeType: f.mimeType });
+    if (!b) throw new Error('html');
+    const url = URL.createObjectURL(b);
+    if (w && !w.closed) w.location.href = url; else window.open(url, '_blank');
+  } catch {
+    if (w && !w.closed) w.location.href = '/api/file/' + f.id; else window.open('/api/file/' + f.id, '_blank');
+  }
 }
 // ── Κοινή χρήση εφαρμογών: HTML αρχεία ανοίγουν ΖΩΝΤΑΝΑ μέσω /api/student-file (όχι προεπισκόπηση Drive) ──
 const isHtmlApp = (f) => /\.html?$/i.test(f?.name || '') || (f?.mimeType || '') === 'text/html';
@@ -359,6 +413,7 @@ async function photosToPdfFile(files) {
 
 export default function Home() {
   const { data: session, status } = useSession();
+  _levToken = session?.accessToken || null;
   const router = useRouter();
 
   const [folders, setFolders] = useState([]);
@@ -646,11 +701,13 @@ export default function Home() {
     })();
   }, [status]);
   // Περιοδική ανανέωση δικτύου ώστε να εμφανίζεται το κόκκινο σήμα όταν έρχεται νέα αποστολή
-  // 🔔 Ειδοποιήσεις (ανά συσκευή). Κλειστές = κανένας επαναλαμβανόμενος έλεγχος:
-  // το δίκτυο φορτώνεται μόνο στο άνοιγμα της εφαρμογής και στο «Εισερχ./Απεστ.».
-  // Ανοιχτές = έλεγχος κάθε 30″, ΜΟΝΟ όσο η καρτέλα είναι ορατή.
-  const [notifOn, setNotifOn] = useState(false);
-  useEffect(() => { try { setNotifOn(localStorage.getItem('lev:notif') === '1'); } catch {} }, []);
+  // 🔔 Ειδοποιήσεις (ανά συσκευή) — ΠΡΟΕΠΙΛΟΓΗ: ενεργές.
+  // Ο έλεγχος γίνεται ΜΟΝΟ όσο ο χρήστης βρίσκεται στη σελίδα «Εισερχ./Απεστ.»
+  // και η καρτέλα είναι ορατή (κάθε 30″). Εκτός σελίδας: κανένας έλεγχος.
+  // Απενεργοποίηση από το εικονίδιο 🔔 → μόνο μία φόρτωση στην είσοδο της σελίδας.
+  const [notifOn, setNotifOn] = useState(true);
+  useEffect(() => { try { setNotifOn(localStorage.getItem('lev:notif') !== '0'); } catch {} }, []);
+  const [msgSync, setMsgSync] = useState('idle'); // 'idle' | 'loading' | 'done' — μπάρα «Σύνδεση…»
   const toggleNotif = () => {
     const nv = !notifOn;
     setNotifOn(nv);
@@ -658,7 +715,7 @@ export default function Home() {
     if (nv) loadNetwork();
   };
   useEffect(() => {
-    if (status !== 'authenticated' || !notifOn || typeof document === 'undefined') return;
+    if (status !== 'authenticated' || !notifOn || activeView !== 'messages' || typeof document === 'undefined') return;
     let iv = null;
     const start = () => { if (!iv) iv = setInterval(() => { if (!document.hidden) loadNetwork(); }, 30000); };
     const stop = () => { if (iv) { clearInterval(iv); iv = null; } };
@@ -666,7 +723,7 @@ export default function Home() {
     if (!document.hidden) start();
     document.addEventListener('visibilitychange', onVis);
     return () => { stop(); document.removeEventListener('visibilitychange', onVis); };
-  }, [status, notifOn]);
+  }, [status, notifOn, activeView]);
 
   // ── Φάκελοι ──
   const addFolder = async () => {
@@ -1592,7 +1649,7 @@ export default function Home() {
   const unseenInbox = (list) => list.filter(i => !i.seen).length;
   // Συνολικά νέα εισερχόμενα: υπολογίζεται και client-side (από το seen flag) ώστε το σήμα να δουλεύει πάντα
   const unseenTotal = Math.max(networkData.unseenCount || 0, unseenInbox(networkData.inbox || []));
-  const openMessages = async () => { setActiveView('messages'); setOpenFolder(null); setMsgFolder(null); setMsgSearch(''); setMsgWalletActive(null); setMsgStatActive(null); setNetworkLoading(true); await loadNetwork(); setNetworkLoading(false); };
+  const openMessages = async () => { setActiveView('messages'); setOpenFolder(null); setMsgFolder(null); setMsgSearch(''); setMsgWalletActive(null); setMsgStatActive(null); setNetworkLoading(true); setMsgSync('loading'); await loadNetwork(); setNetworkLoading(false); setMsgSync('done'); setTimeout(() => setMsgSync(s => s === 'done' ? 'idle' : s), 600); };
 
   // ── Αποστολή από φάκελο χρήστη/ομάδας (Εισερχ./Απεστ.): upload → register → publish ──
   const msgRecipients = () => {
@@ -2046,6 +2103,7 @@ export default function Home() {
         .btm-item{display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:none;cursor:pointer;padding:4px 0;min-width:0;flex:1;}
         .btm-item svg{width:20px;height:20px;}
         @keyframes pulse-live{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.4;transform:scale(0.7);}}
+        @keyframes lev-fill{from{width:0;}to{width:90%;}}
       `}</style>
 
       {/* ── Sidebar (desktop only) ── */}
@@ -2979,7 +3037,7 @@ export default function Home() {
                     <div style={{ padding:'0 14px 12px', borderTop:'1px solid rgba(0,0,0,0.04)' }}>
                       {item.message && <div style={{ fontSize:12, color:'#1a7f37', background:'#f0fdf4', padding:'8px 10px', borderRadius:8, marginTop:8, lineHeight:1.5 }}>💬 {item.message}</div>}
                       <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginTop:8 }}>
-                        <button onClick={()=>{ markInboxSeen(item.fileId); if(item.ghUrl){ openExternal(item.ghUrl); return; } /* σύνδεσμος Πολυμέσων / εφαρμογή GitHub → απευθείας */ const isHtml=/\.html?$/i.test(item.fileName||''); const isBin=/\.(pdf|jpe?g|png|gif|webp|svg|mp4|mp3|zip)$/i.test(item.fileName||''); const pUrl=isHtml?`/api/student-file?id=${item.fileId}`:!isBin?`/api/inbox-pdf?id=${item.fileId}&name=${encodeURIComponent(item.fileName||'')}`:`https://drive.google.com/file/d/${item.fileId}/preview`; if(isMobile){openExternal(pUrl);return;} setViewing({ id:item.fileId, name:item.fileName||'Αρχείο', previewUrl:pUrl, isInbox:true }); setShowMetaPanel(false); }}
+                        <button onClick={()=>{ markInboxSeen(item.fileId); if(item.ghUrl){ openExternal(item.ghUrl); return; } /* σύνδεσμος Πολυμέσων / εφαρμογή GitHub → απευθείας */ const isHtml=/\.html?$/i.test(item.fileName||''); const isBin=/\.(pdf|jpe?g|png|gif|webp|svg|mp4|mp3|zip)$/i.test(item.fileName||''); const pUrl=isHtml?`/api/student-file?id=${item.fileId}`:!isBin?`/api/inbox-pdf?id=${item.fileId}&name=${encodeURIComponent(item.fileName||'')}`:`https://drive.google.com/file/d/${item.fileId}/preview`; if(isMobile){openExternal(pUrl);return;} /* Word/Docs με έτοιμο PDF του αποστολέα → απευθείας από το Drive (χωρίς μετατροπή στον server)· κουμπί «↻ Δεν φαίνεται;» για την παλιά διαδρομή */ const viaPdf=!isHtml&&!isBin&&!!item.pdfId; setViewing({ id:item.fileId, name:item.fileName||'Αρχείο', previewUrl: viaPdf?`https://drive.google.com/file/d/${item.pdfId}/preview`:pUrl, fallbackUrl: viaPdf?pUrl:undefined, isInbox:true }); setShowMetaPanel(false); }}
                           style={{ ...btn('mini'), fontSize:12 }}>Άνοιγμα →</button>
                         <button onClick={()=>{ markInboxSeen(item.fileId); window.open(`https://drive.google.com/uc?id=${item.fileId}&export=download`,'_blank'); }} style={{ ...btn('mini'), fontSize:12 }}>⬇ Λήψη</button>
                         <button onClick={()=> setInboxSaveTarget(inboxSaveTarget===key?null:key)} disabled={busy==='inbox-save'} style={{ ...btn('mini'), fontSize:12, color:'#15803d' }}>{busy==='inbox-save'?'…':'📁 Αποθήκευση'}</button>
@@ -3125,12 +3183,22 @@ export default function Home() {
               <>
                 <div style={S.pageHeader}>
                   <h1 style={S.pageTitle}>Εισερχ./Απεστ.</h1>
-                  <button onClick={toggleNotif} title={notifOn ? 'Η εφαρμογή ελέγχει για νέες αποστολές όσο είναι ανοιχτή' : 'Έλεγχος μόνο όταν ανοίγεις την εφαρμογή ή αυτή τη σελίδα'}
+                  <button onClick={toggleNotif} title={notifOn ? 'Έλεγχος για νέες αποστολές κάθε 30″ όσο βρίσκεσαι σε αυτή τη σελίδα — πάτα για απενεργοποίηση' : 'Έλεγχος μόνο μία φορά, όταν μπαίνεις σε αυτή τη σελίδα — πάτα για ενεργοποίηση'}
                     style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:6, padding:'7px 12px', borderRadius:20, cursor:'pointer', fontSize:12, fontWeight:600,
                       border: notifOn ? '1px solid #c9a227' : '1px solid #e0e0e0', background: notifOn ? '#fdf6e3' : '#fff', color: notifOn ? '#8a6d10' : '#6b6b80' }}>
                     {notifOn ? '🔔 Ειδοποιήσεις: Ενεργές' : '🔕 Ειδοποιήσεις: Ανενεργές'}
                   </button>
                 </div>
+                {msgSync !== 'idle' && (
+                  <div style={{ margin:'-8px 0 18px', opacity: msgSync === 'done' ? 0.6 : 1, transition:'opacity 0.4s' }}>
+                    <div style={{ fontSize:12, fontWeight:600, color:'#8a6d10', marginBottom:6 }}>{msgSync === 'done' ? '✓ Συνδέθηκε' : 'Σύνδεση…'}</div>
+                    <div style={{ height:6, background:'#f1ead2', borderRadius:4, overflow:'hidden' }}>
+                      <div style={msgSync === 'done'
+                        ? { height:'100%', width:'100%', background:'#c9a227', borderRadius:4, transition:'width 0.3s ease' }
+                        : { height:'100%', width:'90%', background:'#c9a227', borderRadius:4, animation:'lev-fill 4s cubic-bezier(.1,.7,.3,1) forwards' }} />
+                    </div>
+                  </div>
+                )}
                 {isMobile ? (
                   <>
                     <div style={{ position:'relative', marginBottom:24, paddingBottom:8 }}>
@@ -3651,7 +3719,11 @@ export default function Home() {
                       {netRefreshing ? '⏳' : '🔄 Ανανέωση'}
                     </button>
                   )}
-                  <button onClick={()=>window.open(viewing.previewUrl||'/api/file/'+viewing.id,'_blank')} style={S.iconBtn} title="Άνοιγμα σε νέα καρτέλα">↗</button>
+                  {viewing.fallbackUrl && viewing.previewUrl !== viewing.fallbackUrl && (
+                    <button onClick={()=>setViewing(v => v ? { ...v, previewUrl: v.fallbackUrl } : v)} style={{ ...S.iconBtn, width:'auto', padding:'0 10px', fontSize:11 }}
+                      title="Αν το αρχείο δεν εμφανίζεται (π.χ. ο αποστολέας το άλλαξε), μετάτρεψέ το ξανά">↻ Δεν φαίνεται;</button>
+                  )}
+                  <button onClick={()=>viewing.previewUrl ? window.open(viewing.previewUrl,'_blank') : openFileInTab(viewing)} style={S.iconBtn} title="Άνοιγμα σε νέα καρτέλα">↗</button>
                   {!viewing.isInbox && getEditUrl(viewing) && <button onClick={()=>window.open(getEditUrl(viewing),'_blank')} style={{ ...S.iconBtn, color:'#1a73e8' }} title="Επεξεργασία στο Google">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                   </button>}
@@ -3662,7 +3734,9 @@ export default function Home() {
                 </div>
               </div>
               <div style={{ flex:1, display:'flex', overflow:'hidden' }}>
-                <iframe src={viewing.previewUrl||'/api/file/'+viewing.id} style={{ flex:1, border:'none', minWidth:0 }} title={viewing.name} />
+                {viewing.previewUrl
+                  ? <iframe src={viewing.previewUrl} style={{ flex:1, border:'none', minWidth:0 }} title={viewing.name} />
+                  : <DriveFrame id={viewing.id} name={viewing.name} mimeType={viewing.mimeType} style={{ flex:1, border:'none', minWidth:0 }} title={viewing.name} />}
                 {showMetaPanel && (
                   <div style={{ flex:'0 0 50%', borderLeft:'1px solid #ebebeb', display:'flex', flexDirection:'column', background:PALETTE.cream.bgSoft }}>
                     <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'10px 14px', borderBottom:'1px solid #ebebeb' }}>
@@ -3838,7 +3912,7 @@ export default function Home() {
                 <div style={{ padding:'10px 14px', borderBottom:'1px solid #ebebeb', display:'flex', alignItems:'center', gap:10, flexShrink:0 }}>
                   <strong style={{ fontSize:14, flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>📄 {liveFile.name}</strong>
                 </div>
-                <iframe src={'/api/file/'+liveFile.id} style={{ flex:1, border:'none', minWidth:0 }} title={liveFile.name} />
+                <DriveFrame id={liveFile.id} name={liveFile.name} mimeType={liveFile.mimeType} style={{ flex:1, border:'none', minWidth:0 }} title={liveFile.name} />
               </div>
               {/* Δεξιά: συνδεδεμένα */}
               <div style={{ width:'42%', flexShrink:0, display:'flex', flexDirection:'column', background:PALETTE.cream.bgSoft }}>
