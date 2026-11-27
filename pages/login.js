@@ -88,7 +88,7 @@ export default function Login() {
             Περιήγηση στο δημοσιευμένο εκπαιδευτικό υλικό χωρίς σύνδεση.
           </p>
           <button
-            onClick={() => window.open('/s/smitselos', '_blank')}
+            onClick={() => window.open('/class', '_blank')} /* σελίδα εισόδου: ο επισκέπτης γράφει το όνομα/email του εκπαιδευτικού */
             style={{ ...S.googleBtn, background: '#5c7a3a' }}
           >
             Ανοικτό υλικό
