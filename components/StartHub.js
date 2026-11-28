@@ -1,0 +1,466 @@
+// components/StartHub.js — Αρχική σελίδα «Τι θα ετοιμάσουμε σήμερα;»
+// Πρώτα η ΕΝΕΡΓΕΙΑ, μετά το ΑΡΧΕΙΟ:
+//   Κοινοποίηση:      νέο υλικό αποθηκεύεται ΜΟΝΙΜΑ σε φάκελο της βιβλιοθήκης (με ερώτηση φακέλου).
+//   Live παρουσίαση:  νέο υλικό ανεβαίνει στα «Προσωρινά» (διαγράφεται μετά από 1 ημέρα).
+//   Συγχώνευση:       όσα αρχεία θέλεις, από οποιαδήποτε πηγή, με σειρά → μένει ΜΟΝΟ το PDF, σε φάκελο.
+//   Υλικό που ήδη ανήκει στη βιβλιοθήκη μένει όπου είναι.
+// Πηγές: συσκευή · βιβλιοθήκη · φωτογραφία · Google Drive · εφαρμογές (δικές μου / άλλες / πολυμέσα — όχι στη συγχώνευση).
+// Η λογική (ανέβασμα / μητρώο / live / κοινοποίηση / συγχώνευση) βρίσκεται στο pages/index.js — εδώ μόνο UI.
+import { useState, useRef, useEffect } from 'react';
+
+// ── Χρώματα: ζεστό, ήρεμο ύφος (κρεμ φόντο, σερίφ τίτλοι, τερακότα έμφαση) ──
+const C = {
+  paper:  '#faf9f5',
+  card:   '#ffffff',
+  line:   '#e8e4d8',
+  lineHi: '#d9d3c1',
+  ink:    '#2f2b22',
+  muted:  '#7a7464',
+  faint:  '#a59f8e',
+  accent: '#c96442',
+  accentSoft: '#f6e6de',
+  sage:   '#5f7a5a',
+  sageSoft: '#e8efe4',
+};
+const SERIF = "ui-serif, Georgia, 'Times New Roman', serif";
+const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif";
+const LS_FOLDER = 'lev_hub_folder';
+const DOC_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+const svg = (d, size = 22) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
+);
+const I = {
+  device: svg(<><rect x="5" y="2.5" width="14" height="19" rx="2.5" /><path d="M10 18.5h4" /></>),
+  library: svg(<><path d="M4 19.5V5a2 2 0 012-2h12v15H6a2 2 0 00-2 2zm0 0A2 2 0 006 21.5h12" /><path d="M9 7h6" /></>),
+  photo: svg(<><path d="M4 8a2 2 0 012-2h1.5l1.4-2h6.2l1.4 2H18a2 2 0 012 2v9a2 2 0 01-2 2H6a2 2 0 01-2-2z" /><circle cx="12" cy="12.5" r="3.5" /></>),
+  gallery: svg(<><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M20.5 16l-5-5-8.5 8.5" /></>),
+  drive: svg(<path d="M7.5 18.5h10a4 4 0 00.6-7.96A5.5 5.5 0 007.6 9.2 4.7 4.7 0 007.5 18.5z" />),
+  doc: svg(<><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></>),
+  merge: svg(<><path d="M6 4v4a6 6 0 006 6h0a6 6 0 016 6" /><path d="M18 4v4a6 6 0 01-3 5.2" /><path d="M3.5 6.5L6 4l2.5 2.5M15.5 6.5L18 4l2.5 2.5" /></>),
+  share: svg(<><circle cx="18" cy="5.5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="18.5" r="2.5" /><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1" /></>),
+  live: svg(<><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 010 8.4M7.8 16.2a6 6 0 010-8.4M19 5a10 10 0 010 14M5 19A10 10 0 015 5" /></>),
+  close: svg(<path d="M6 6l12 12M18 6L6 18" />, 18),
+  back: svg(<path d="M15 6l-6 6 6 6" />, 18),
+  up: svg(<path d="M6 15l6-6 6 6" />, 16),
+  down: svg(<path d="M6 9l6 6 6-6" />, 16),
+  file: svg(<><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" /><path d="M14 3v5h5" /></>, 20),
+  apps: svg(<><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" /></>),
+  star: svg(<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />),
+  globe: svg(<><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17" /></>),
+  media: svg(<><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M10 9.5v5l4.5-2.5z" /></>),
+  folder: svg(<path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z" />, 18),
+};
+
+const ACTIONS = {
+  share: { title: 'Κοινοποίηση', icon: I.share },
+  live:  { title: 'Live παρουσίαση', icon: I.live },
+  merge: { title: 'Συγχώνευση', icon: I.merge },
+};
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Καλημέρα' : h < 19 ? 'Καλησπέρα' : 'Καλό βράδυ';
+};
+const fmtSize = (n) => !n ? '' : n < 1024 * 1024 ? Math.round(n / 1024) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB';
+const isNewItem = (it) => it && (it.source === 'device' || it.source === 'photo' || it.source === 'drive');
+const itemName = (it) => {
+  if (!it) return '';
+  if (it.source === 'photo') return `${it.files.length} ${it.files.length === 1 ? 'φωτογραφία' : 'φωτογραφίες'}`;
+  if (it.source === 'gh') return it.name;
+  return it.source === 'device' ? it.files[0].name : (it.file.name || '').replace(/\.url$/i, '');
+};
+const itemSource = (it) => it.from ? it.from : it.source === 'device' ? 'Από τη συσκευή' + (it.files[0].size ? ' · ' + fmtSize(it.files[0].size) : '')
+  : it.source === 'photo' ? 'Φωτογραφίες → ένα PDF' : it.source === 'drive' ? 'Από το Google Drive' : 'Από τη βιβλιοθήκη';
+const baseName = (it) => it.source === 'photo' ? 'Φωτογραφίες' : itemName(it).replace(/\.[^.]+$/, '');
+
+export default function StartHub({ userName, isMobile, folders, libraryFiles, myApps, otherApps, mediaItems, onShare, onLive, onMergeMany, onPickDrive, onNewDoc, onMerge, onLiveCenter }) {
+  const [action, setAction] = useState(null);     // share | live | merge
+  const [step, setStep] = useState('source');     // source | ready | folder | merge-list | merge-save
+  const [item, setItem] = useState(null);         // { source, files? , file? }  (κοινοποίηση / live)
+  const [mItems, setMItems] = useState([]);       // στοιχεία συγχώνευσης (με σειρά)
+  const [mAdding, setMAdding] = useState(false);  // ανοιχτή η επιλογή πηγής για προσθήκη στη συγχώνευση
+  const [mName, setMName] = useState('');
+  const [folderId, setFolderId] = useState('');
+  const [busy, setBusy] = useState('');
+  const [libOpen, setLibOpen] = useState(false);
+  const [libFolder, setLibFolder] = useState(null);
+  const [libSearch, setLibSearch] = useState('');
+  const [photoPick, setPhotoPick] = useState(false); // «Φωτογραφία» → Λήψη / Από φωτογραφίες
+  const [appsPick, setAppsPick] = useState(false);   // «Εφαρμογές» → δικές μου / άλλες / πολυμέσα
+  const [appsList, setAppsList] = useState(null);    // null | mine | other | media (ανοιχτή λίστα)
+  const [appsSearch, setAppsSearch] = useState('');
+  const devRef = useRef(null), camRef = useRef(null), galRef = useRef(null);
+
+  // Προεπιλογή φακέλου: ο τελευταίος που χρησιμοποιήθηκε, αλλιώς ο πρώτος
+  const defaultFolder = () => {
+    let last = '';
+    try { last = localStorage.getItem(LS_FOLDER) || ''; } catch {}
+    return folders.some(f => f.id === last) ? last : (folders[0]?.id || '');
+  };
+  const start = (a) => {
+    setPhotoPick(false); setAppsPick(false);
+    setAction(a); setItem(null); setMItems([]); setMName(''); setBusy('');
+    setFolderId(defaultFolder());
+    setStep(a === 'merge' ? 'merge-list' : 'source');
+    setMAdding(a === 'merge');
+  };
+  const close = () => { if (busy) return; setAction(null); setItem(null); setMItems([]); setLibOpen(false); setAppsList(null); };
+
+  // Μικρογραφίες φωτογραφιών (κοινοποίηση / live)
+  const [thumbs, setThumbs] = useState([]);
+  useEffect(() => {
+    if (item?.source !== 'photo') { setThumbs([]); return; }
+    const urls = item.files.map(f => URL.createObjectURL(f));
+    setThumbs(urls);
+    return () => urls.forEach(u => { try { URL.revokeObjectURL(u); } catch {} });
+  }, [item]);
+
+  // Ό,τι επιλέχθηκε (από οποιαδήποτε πηγή) → στη ροή της τρέχουσας ενέργειας
+  const gotItem = (it) => {
+    if (action === 'merge') { setMItems(p => [...p, it]); setMAdding(false); return; }
+    if (it.source === 'photo' && item?.source === 'photo') setItem({ ...item, files: [...item.files, ...it.files] });
+    else setItem(it);
+    setStep('ready');
+  };
+  const pickFiles = (e, source) => {
+    const fl = Array.from(e.target.files || []); e.target.value = '';
+    if (!fl.length) return;
+    if (source === 'photo') {
+      const d = new Date(), p = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}`;
+      const named = fl.map((f, i) => (f.name && !/^image\.\w+$/i.test(f.name)) ? f
+        : new File([f], `Φωτογραφία ${stamp}-${i + 1}.jpg`, { type: f.type || 'image/jpeg' }));
+      gotItem({ source: 'photo', files: named });
+    } else gotItem({ source: 'device', files: [fl[0]] });
+  };
+  const pickDrive = async () => {
+    try {
+      const docs = await onPickDrive();
+      if (docs && docs[0]) gotItem({ source: 'drive', file: docs[0] });
+    } catch (e) { alert('Google Drive: ' + (e.message || e)); }
+  };
+
+  // ── Εκτέλεση ──
+  const run = async (kind, fn) => {
+    setBusy(kind);
+    try { await fn(); setAction(null); setItem(null); setMItems([]); }
+    catch (e) { alert('Σφάλμα: ' + (e.message || kind)); }
+    setBusy('');
+  };
+  const rememberFolder = () => { try { if (folderId) localStorage.setItem(LS_FOLDER, folderId); } catch {} };
+  const doLive = () => run('live', () => onLive(item));
+  const doShare = () => {
+    if (isNewItem(item) && step !== 'folder') { setStep('folder'); return; }
+    if (isNewItem(item) && !folderId) return;
+    rememberFolder();
+    run('share', () => onShare(item, isNewItem(item) ? folderId : null));
+  };
+  const doMerge = () => {
+    if (mItems.length < 2 || !folderId || !mName.trim()) return;
+    rememberFolder();
+    run('merge', () => onMergeMany(mItems, folderId, mName.trim()));
+  };
+  const moveM = (i, d) => setMItems(p => { const a = [...p]; const j = i + d; if (j < 0 || j >= a.length) return p; [a[i], a[j]] = [a[j], a[i]]; return a; });
+  const toMergeSave = () => {
+    setMName(mItems.slice(0, 3).map(baseName).join(' + ').slice(0, 120) + (mItems.length > 3 ? ' …' : ''));
+    setStep('merge-save');
+  };
+
+  /* ───────── Δομικά στοιχεία ───────── */
+  const Tile = ({ icon, title, sub, onClick, tint = C.accentSoft, color = C.accent }) => (
+    <button onClick={onClick} className="hub-tile"
+      style={{ display:'flex', flexDirection:'column', alignItems:'flex-start', gap:12, padding: isMobile ? '16px 14px' : '20px 18px', background:C.card, border:`1px solid ${C.line}`, borderRadius:16, cursor:'pointer', textAlign:'left', fontFamily:SANS, minWidth:0 }}>
+      <span style={{ width:42, height:42, borderRadius:12, background:tint, color, display:'flex', alignItems:'center', justifyContent:'center' }}>{icon}</span>
+      <span style={{ minWidth:0 }}>
+        <span style={{ display:'block', fontSize:15, fontWeight:600, color:C.ink }}>{title}</span>
+        <span style={{ display:'block', fontSize:12.5, color:C.muted, marginTop:3, lineHeight:1.4 }}>{sub}</span>
+      </span>
+    </button>
+  );
+  const LinkRow = ({ title, onClick }) => (
+    <button onClick={onClick} style={{ background:'none', border:'none', padding:'4px 2px', color:C.muted, fontSize:13, cursor:'pointer', fontFamily:SANS, textDecoration:'underline', textDecorationColor:C.lineHi, textUnderlineOffset:3 }}>{title}</button>
+  );
+  const Label = ({ children }) => (
+    <div style={{ fontSize:12, fontWeight:600, color:C.muted, letterSpacing:0.3, margin:'0 2px 10px', fontFamily:SANS }}>{children}</div>
+  );
+  // Επικάλυψη (sheet στο κινητό, διάλογος στο desktop) — συνάρτηση, ώστε τα πεδία να μη χάνουν την εστίαση
+  const sheet = (title, onClose, children, icon) => (
+    <div onClick={onClose} style={{ position:'fixed', inset:0, background:'rgba(40,36,28,0.38)', zIndex:320, display:'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent:'center', padding: isMobile ? 0 : 20, fontFamily:SANS }}>
+      <div onClick={e => e.stopPropagation()} className="hub-sheet"
+        style={{ background:C.paper, width:'100%', maxWidth:480, maxHeight: isMobile ? '88vh' : '86vh', overflowY:'auto', borderRadius: isMobile ? '20px 20px 0 0' : 20, boxShadow:'0 24px 60px rgba(40,36,28,0.22)', padding: isMobile ? '18px 16px calc(18px + env(safe-area-inset-bottom))' : '22px 22px 20px' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:16 }}>
+          {icon && <span style={{ width:32, height:32, borderRadius:10, background:C.accentSoft, color:C.accent, display:'flex', alignItems:'center', justifyContent:'center' }}>{icon}</span>}
+          <div style={{ flex:1, fontFamily:SERIF, fontSize:20, color:C.ink }}>{title}</div>
+          <button onClick={onClose} title="Κλείσιμο" style={{ width:32, height:32, borderRadius:10, border:`1px solid ${C.line}`, background:C.card, color:C.muted, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>{I.close}</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+  const primaryBtn = (label, onClick, enabled, loading) => (
+    <button onClick={onClick} disabled={!enabled || !!busy}
+      style={{ flex:1, padding:'13px 16px', borderRadius:12, border:'none', background: enabled ? C.accent : C.lineHi, color:'#fff', fontSize:15, fontWeight:600, cursor: enabled && !busy ? 'pointer' : 'default', fontFamily:SANS }}>
+      {loading ? '⏳ ' + loading : label}
+    </button>
+  );
+  const backBtn = (onClick) => (
+    <button onClick={onClick} disabled={!!busy} title="Πίσω"
+      style={{ padding:'12px 14px', borderRadius:12, border:`1px solid ${C.line}`, background:C.card, color:C.muted, cursor:'pointer', display:'flex', alignItems:'center' }}>{I.back}</button>
+  );
+  // Οι πηγές («Με ποιο αρχείο;») — η «Φωτογραφία» ανοίγει επιλογή: Λήψη ή Από φωτογραφίες
+  const srcBtn = (o) => (
+    <button key={o.title} onClick={o.on} className="hub-tile"
+      style={{ display:'flex', alignItems:'center', gap:10, padding:'12px', borderRadius:14, border:`1px solid ${o.active ? C.accent : C.line}`, background: o.active ? C.accentSoft : C.card, cursor:'pointer', textAlign:'left', fontFamily:SANS, minWidth:0 }}>
+      <span style={{ width:34, height:34, borderRadius:10, background: o.active ? C.card : C.accentSoft, color:C.accent, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>{o.icon}</span>
+      <span style={{ minWidth:0 }}>
+        <span style={{ display:'block', fontSize:13.5, fontWeight:600, color:C.ink }}>{o.title}</span>
+        <span style={{ display:'block', fontSize:11.5, color:C.muted, marginTop:1 }}>{o.sub}</span>
+      </span>
+    </button>
+  );
+  const sources = () => (
+    <>
+      <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8 }}>
+        {[
+          { icon:I.device, title:'Συσκευή', sub:'PDF, Word, PowerPoint', on:() => { setPhotoPick(false); setAppsPick(false); devRef.current?.click(); } },
+          { icon:I.library, title:'Βιβλιοθήκη', sub:'Οι φάκελοί σου', on:() => { setPhotoPick(false); setAppsPick(false); setLibFolder(null); setLibSearch(''); setLibOpen(true); } },
+          { icon:I.photo, title:'Φωτογραφία', sub:'Λήψη ή από τις φωτογραφίες', on:() => { setAppsPick(false); setPhotoPick(v => !v); }, active: photoPick },
+          ...(action === 'merge' ? [] : [{ icon:I.apps, title:'Εφαρμογές', sub:'Δικές μου, άλλες, πολυμέσα', on:() => { setPhotoPick(false); setAppsPick(v => !v); }, active: appsPick }]),
+          { icon:I.drive, title:'Google Drive', sub:'Αρχεία του Drive', on:() => { setPhotoPick(false); setAppsPick(false); pickDrive(); } },
+        ].map(srcBtn)}
+      </div>
+      {photoPick && (
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginTop:8 }}>
+          {[
+            { icon:I.photo, title:'Λήψη', sub:'Με την κάμερα', on:() => { setPhotoPick(false); camRef.current?.click(); } },
+            { icon:I.gallery, title:'Από φωτογραφίες', sub:'Μία ή πολλές', on:() => { setPhotoPick(false); galRef.current?.click(); } },
+          ].map(srcBtn)}
+        </div>
+      )}
+      {appsPick && action !== 'merge' && (
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginTop:8 }}>
+          {[
+            { icon:I.star, title:'Οι εφαρμογές μου', sub:'Στο Drive σου', on:() => { setAppsPick(false); setAppsSearch(''); setAppsList('mine'); } },
+            { icon:I.globe, title:'Άλλες εφαρμογές', sub:'Συλλογή ΛΕΒΙΑΘΑΝ', on:() => { setAppsPick(false); setAppsSearch(''); setAppsList('other'); } },
+            { icon:I.media, title:'Πολυμέσα', sub:'Βίντεο, ήχος, σύνδεσμοι', on:() => { setAppsPick(false); setAppsSearch(''); setAppsList('media'); } },
+          ].map(srcBtn)}
+        </div>
+      )}
+    </>
+  );
+  const itemRow = (it, extra, key) => (
+    <div key={key} style={{ display:'flex', alignItems:'center', gap:12, padding:'11px 14px', background:C.card, border:`1px solid ${C.line}`, borderRadius:14 }}>
+      <span style={{ width:34, height:34, borderRadius:10, background:C.accentSoft, color:C.accent, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>{it.source === 'photo' ? I.gallery : it.source === 'gh' ? I.apps : I.file}</span>
+      <span style={{ flex:1, minWidth:0 }}>
+        <span style={{ display:'block', fontSize:14, fontWeight:600, color:C.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{itemName(it)}</span>
+        <span style={{ display:'block', fontSize:12, color:C.muted, marginTop:2 }}>{itemSource(it)}</span>
+      </span>
+      {extra}
+    </div>
+  );
+  const folderPicker = () => folders.length === 0
+    ? <div style={{ padding:12, color:C.muted, fontSize:13 }}>Δεν υπάρχουν φάκελοι — δημιούργησε πρώτα έναν στη Βιβλιοθήκη.</div>
+    : <div style={{ display:'flex', flexDirection:'column', gap:6, maxHeight:240, overflowY:'auto', marginBottom:14 }}>
+        {folders.map(fl => {
+          const on = folderId === fl.id;
+          return (
+            <button key={fl.id} onClick={() => setFolderId(fl.id)} disabled={!!busy}
+              style={{ display:'flex', alignItems:'center', gap:10, padding:'11px 14px', borderRadius:12, cursor:'pointer', textAlign:'left', fontFamily:SANS,
+                border:`1.5px solid ${on ? C.accent : C.line}`, background: on ? C.accentSoft : C.card, color: on ? C.accent : C.ink }}>
+              <span style={{ display:'flex' }}>{I.folder}</span>
+              <span style={{ flex:1, fontSize:14, fontWeight: on ? 600 : 500 }}>{fl.name}</span>
+              {on && <span style={{ fontSize:14 }}>✓</span>}
+            </button>
+          );
+        })}
+      </div>;
+  const hint = (t) => <div style={{ fontSize:13, color:C.muted, margin:'0 2px 12px', lineHeight:1.5 }}>{t}</div>;
+
+  /* ───────── Περιεχόμενο της ροής ───────── */
+  const flowBody = () => {
+    // Κοινοποίηση / Live
+    if (action === 'share' || action === 'live') {
+      if (step === 'source') return <>
+        {hint(action === 'live' ? 'Με ποιο αρχείο; Νέο υλικό μένει προσωρινά και διαγράφεται αυτόματα σε 1 ημέρα.' : 'Με ποιο αρχείο; Νέο υλικό αποθηκεύεται μόνιμα σε φάκελο της βιβλιοθήκης.')}
+        {sources()}
+      </>;
+      if (step === 'ready' && item) return <>
+        {item.source === 'photo' ? (
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(78px,1fr))', gap:8 }}>
+            {thumbs.map((u, i) => (
+              <div key={u} style={{ position:'relative', borderRadius:10, overflow:'hidden', border:`1px solid ${C.line}`, background:C.card }}>
+                <img src={u} alt={'Φωτογραφία ' + (i + 1)} style={{ width:'100%', height:86, objectFit:'cover', display:'block' }} />
+                {item.files.length > 1 && <button onClick={() => setItem({ ...item, files: item.files.filter((_, j) => j !== i) })} disabled={!!busy} title="Αφαίρεση"
+                  style={{ position:'absolute', top:4, right:4, width:20, height:20, borderRadius:6, border:'none', background:'rgba(40,36,28,0.7)', color:'#fff', fontSize:11, cursor:'pointer', padding:0 }}>✕</button>}
+              </div>
+            ))}
+            <button onClick={() => camRef.current?.click()} disabled={!!busy}
+              style={{ height:86, borderRadius:10, border:`1.5px dashed ${C.lineHi}`, background:'transparent', color:C.muted, fontSize:12, cursor:'pointer', fontFamily:SANS }}>+ λήψη</button>
+            <button onClick={() => galRef.current?.click()} disabled={!!busy}
+              style={{ height:86, borderRadius:10, border:`1.5px dashed ${C.lineHi}`, background:'transparent', color:C.muted, fontSize:12, cursor:'pointer', fontFamily:SANS }}>+ από φωτογραφίες</button>
+          </div>
+        ) : itemRow(item)}
+        <div style={{ fontSize:12, color:C.muted, margin:'12px 2px 14px' }}>
+          {action === 'live'
+            ? (item.source === 'device' || item.source === 'photo' ? 'Προσωρινό — διαγράφεται αυτόματα σε 1 ημέρα.' : 'Παρουσίαση με κωδικό για τους μαθητές.')
+            : (isNewItem(item) ? 'Στο επόμενο βήμα διαλέγεις φάκελο — αποθηκεύεται μόνιμα.' : 'Το αρχείο μένει στον φάκελό του.')}
+        </div>
+        <div style={{ display:'flex', gap:8 }}>
+          {backBtn(() => { setItem(null); setStep('source'); })}
+          {action === 'live'
+            ? primaryBtn('Έναρξη Live', doLive, !(item.source === 'photo' && !item.files.length), busy === 'live' && 'Έναρξη Live…')
+            : primaryBtn(isNewItem(item) ? 'Συνέχεια' : 'Κοινοποίηση', doShare, true, busy === 'share' && 'Κοινοποίηση…')}
+        </div>
+      </>;
+      if (step === 'folder' && item) return <>
+        {itemRow(item)}
+        <div style={{ fontSize:12, fontWeight:600, color:C.muted, margin:'14px 2px 8px' }}>Σε ποιον φάκελο;</div>
+        {folderPicker()}
+        <div style={{ display:'flex', gap:8 }}>
+          {backBtn(() => setStep('ready'))}
+          {primaryBtn('Αποθήκευση & κοινοποίηση', doShare, !!folderId, busy === 'share' && 'Αποθήκευση…')}
+        </div>
+      </>;
+    }
+    // Συγχώνευση
+    if (action === 'merge') {
+      if (step === 'merge-list') return <>
+        {hint('Πρόσθεσε τα αρχεία με τη σειρά που θα μπουν στο PDF. Μένει μόνο το συγχωνευμένο PDF.')}
+        {mItems.length > 0 && (
+          <div style={{ display:'flex', flexDirection:'column', gap:6, marginBottom:12 }}>
+            {mItems.map((it, i) => itemRow(it, (
+              <span style={{ display:'flex', alignItems:'center', gap:2, flexShrink:0 }}>
+                <span style={{ fontSize:11, color:C.faint, marginRight:4 }}>{i + 1}</span>
+                <button onClick={() => moveM(i, -1)} disabled={i === 0} title="Πάνω" style={{ border:'none', background:'none', color: i === 0 ? C.lineHi : C.muted, cursor:'pointer', padding:3, display:'flex' }}>{I.up}</button>
+                <button onClick={() => moveM(i, 1)} disabled={i === mItems.length - 1} title="Κάτω" style={{ border:'none', background:'none', color: i === mItems.length - 1 ? C.lineHi : C.muted, cursor:'pointer', padding:3, display:'flex' }}>{I.down}</button>
+                <button onClick={() => setMItems(p => p.filter((_, j) => j !== i))} title="Αφαίρεση" style={{ border:'none', background:'none', color:C.faint, cursor:'pointer', padding:3, fontSize:13 }}>✕</button>
+              </span>
+            ), 'm' + i))}
+          </div>
+        )}
+        {mAdding
+          ? <div style={{ marginBottom:14 }}>{sources()}</div>
+          : <button onClick={() => setMAdding(true)}
+              style={{ width:'100%', padding:'12px', borderRadius:14, border:`1.5px dashed ${C.lineHi}`, background:'transparent', color:C.accent, fontSize:14, fontWeight:600, cursor:'pointer', fontFamily:SANS, marginBottom:14 }}>+ Προσθήκη αρχείου</button>}
+        <div style={{ display:'flex', gap:8 }}>
+          {primaryBtn(mItems.length < 2 ? 'Χρειάζονται τουλάχιστον 2 αρχεία' : 'Συνέχεια', toMergeSave, mItems.length >= 2, '')}
+        </div>
+      </>;
+      if (step === 'merge-save') return <>
+        <div style={{ fontSize:12, fontWeight:600, color:C.muted, margin:'0 2px 6px' }}>Όνομα PDF</div>
+        <input value={mName} onChange={e => setMName(e.target.value)} disabled={!!busy}
+          style={{ width:'100%', padding:'10px 14px', border:`1px solid ${C.line}`, borderRadius:12, fontSize: isMobile ? 16 : 14, background:C.card, marginBottom:14, boxSizing:'border-box', fontFamily:SANS }} />
+        <div style={{ fontSize:12, fontWeight:600, color:C.muted, margin:'0 2px 6px' }}>Φάκελος</div>
+        {folderPicker()}
+        <div style={{ display:'flex', gap:8 }}>
+          {backBtn(() => setStep('merge-list'))}
+          {primaryBtn(`Συγχώνευση ${mItems.length} αρχείων`, doMerge, !!folderId && !!mName.trim(), busy === 'merge' && 'Συγχώνευση…')}
+        </div>
+      </>;
+    }
+    return null;
+  };
+
+  const libList = (libraryFiles || []).filter(f => (!libFolder || f.folderId === libFolder) && (!libSearch || (f.name || '').toLowerCase().includes(libSearch.toLowerCase())));
+  const folderName = (id) => folders.find(f => f.id === id)?.name || '';
+
+  return (
+    <div style={{ maxWidth:760, margin:'0 auto', fontFamily:SANS, color:C.ink }}>
+      <style>{`
+        .hub-tile{transition:border-color .15s, box-shadow .15s, transform .15s;}
+        .hub-tile:hover{border-color:${C.lineHi}!important;box-shadow:0 4px 16px rgba(40,36,28,0.06);transform:translateY(-1px);}
+        .hub-tile:active{transform:scale(0.98);}
+        .hub-sheet{animation:hubIn .18s ease-out;}
+        @keyframes hubIn{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:none;}}
+      `}</style>
+
+      {/* Χαιρετισμός */}
+      <div style={{ textAlign:'center', padding: isMobile ? '18px 0 22px' : '34px 0 34px' }}>
+        <div style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', width:40, height:40, borderRadius:12, background:C.accentSoft, color:C.accent, marginBottom:14 }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8z" /></svg>
+        </div>
+        <h1 style={{ fontFamily:SERIF, fontWeight:400, fontSize: isMobile ? 27 : 36, letterSpacing:-0.3, margin:0, color:C.ink }}>
+          {greeting()}{userName ? ', ' + userName : ''}
+        </h1>
+        <p style={{ margin:'8px 0 0', fontSize: isMobile ? 14 : 15, color:C.muted }}>Τι θα ετοιμάσουμε σήμερα;</p>
+      </div>
+
+      {/* Ενέργειες */}
+      <Label>Τι θέλεις να κάνεις;</Label>
+      <div style={{ display:'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap: isMobile ? 10 : 12, marginBottom:14 }}>
+        <Tile icon={I.share} title="Κοινοποίηση" sub="Στείλε υλικό σε μαθητές και συνδέσεις" onClick={() => start('share')} />
+        <Tile icon={I.live} title="Live παρουσίαση" sub="Παρουσίαση με κωδικό για την τάξη" onClick={() => start('live')} />
+        <Tile icon={I.merge} title="Συγχώνευση" sub="Ένωσε αρχεία σε ένα PDF" onClick={() => start('merge')} />
+        <Tile icon={I.doc} title="Δημιουργία" sub="Νέο αρχείο — κενό ή από πρότυπο, στο Google Docs" onClick={onNewDoc} tint={C.sageSoft} color={C.sage} />
+      </div>
+      <div style={{ display:'flex', flexWrap:'wrap', gap:'4px 18px', justifyContent:'center', marginBottom:24 }}>
+        {onLiveCenter && <LinkRow title="Κέντρο Live" onClick={onLiveCenter} />}
+        {onMerge && <LinkRow title="Συγχώνευση με ερωτήσεις" onClick={onMerge} />}
+      </div>
+
+      <input ref={devRef} type="file" accept={DOC_ACCEPT} style={{ display:'none' }} onChange={e => pickFiles(e, 'device')} />
+      <input ref={camRef} type="file" accept="image/*" capture="environment" style={{ display:'none' }} onChange={e => pickFiles(e, 'photo')} />
+      <input ref={galRef} type="file" accept="image/*" multiple style={{ display:'none' }} onChange={e => pickFiles(e, 'photo')} />
+
+      {/* Ροή της ενέργειας */}
+      {action && sheet(ACTIONS[action].title, close, flowBody(), ACTIONS[action].icon)}
+
+      {/* Επιλογή αρχείου βιβλιοθήκης (πάνω από τη ροή) */}
+      {libOpen && sheet('Από τη βιβλιοθήκη', () => setLibOpen(false), <>
+        <input type="search" value={libSearch} onChange={e => setLibSearch(e.target.value)} placeholder="Αναζήτηση…"
+          style={{ width:'100%', padding:'10px 14px', border:`1px solid ${C.line}`, borderRadius:12, fontSize: isMobile ? 16 : 14, background:C.card, marginBottom:12, boxSizing:'border-box', fontFamily:SANS }} />
+        <div style={{ display:'flex', flexWrap:'wrap', gap:6, marginBottom:12 }}>
+          {[{ id:null, name:'Όλα' }, ...folders].map(fl => {
+            const on = libFolder === fl.id;
+            return <button key={fl.id || 'all'} onClick={() => setLibFolder(fl.id)}
+              style={{ padding:'6px 12px', borderRadius:999, border:`1px solid ${on ? C.accent : C.line}`, background: on ? C.accentSoft : C.card, color: on ? C.accent : C.muted, fontSize:12.5, fontWeight: on ? 600 : 500, cursor:'pointer', fontFamily:SANS }}>{fl.name}</button>;
+          })}
+        </div>
+        <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
+          {libList.length === 0 && <div style={{ padding:16, textAlign:'center', color:C.faint, fontSize:13 }}>Κανένα αρχείο</div>}
+          {libList.slice(0, 200).map(f => (
+            <button key={f.id} onClick={() => { setLibOpen(false); gotItem({ source:'library', file: f }); }}
+              style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 12px', borderRadius:12, border:`1px solid ${C.line}`, background:C.card, cursor:'pointer', textAlign:'left', fontFamily:SANS }}>
+              <span style={{ color:C.accent, flexShrink:0, display:'flex' }}>{I.file}</span>
+              <span style={{ flex:1, minWidth:0 }}>
+                <span style={{ display:'block', fontSize:13.5, fontWeight:500, color:C.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{f.name}</span>
+                {!libFolder && folderName(f.folderId) && <span style={{ display:'block', fontSize:11.5, color:C.faint, marginTop:1 }}>{folderName(f.folderId)}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      </>)}
+
+      {/* Επιλογή εφαρμογής / πολυμέσου (πάνω από τη ροή) */}
+      {appsList && (() => {
+        const q = appsSearch.toLowerCase();
+        const rows = appsList === 'mine'
+          ? (myApps || []).map(f => ({ key:f.id, name:f.name, sub:'', it:{ source:'library', file:f, from:'Οι εφαρμογές μου' } }))
+          : appsList === 'media'
+          ? (mediaItems || []).map(f => ({ key:f.id, name:(f.name || '').replace(/\.url$/i, ''), sub: f.linkUrl ? (() => { try { return new URL(f.linkUrl).hostname.replace(/^www\./, ''); } catch { return 'Σύνδεσμος'; } })() : '', it:{ source:'library', file:f, from:'Πολυμέσα' } }))
+          : (otherApps || []).map(a => ({ key:a.path, name:a.name, sub:a.folder || '', it:{ source:'gh', app:a, name:a.name, from:'Άλλες εφαρμογές' } }));
+        const shown = rows.filter(r => !q || (r.name || '').toLowerCase().includes(q) || (r.sub || '').toLowerCase().includes(q));
+        const title = appsList === 'mine' ? 'Οι εφαρμογές μου' : appsList === 'media' ? 'Πολυμέσα' : 'Άλλες εφαρμογές';
+        const icon = appsList === 'mine' ? I.star : appsList === 'media' ? I.media : I.globe;
+        return sheet(title, () => setAppsList(null), <>
+          <input type="search" value={appsSearch} onChange={e => setAppsSearch(e.target.value)} placeholder="Αναζήτηση…"
+            style={{ width:'100%', padding:'10px 14px', border:`1px solid ${C.line}`, borderRadius:12, fontSize: isMobile ? 16 : 14, background:C.card, marginBottom:12, boxSizing:'border-box', fontFamily:SANS }} />
+          <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
+            {shown.length === 0 && <div style={{ padding:16, textAlign:'center', color:C.faint, fontSize:13 }}>Δεν υπάρχει τίποτα εδώ</div>}
+            {shown.slice(0, 300).map(r => (
+              <button key={r.key} onClick={() => { setAppsList(null); gotItem(r.it); }}
+                style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 12px', borderRadius:12, border:`1px solid ${C.line}`, background:C.card, cursor:'pointer', textAlign:'left', fontFamily:SANS }}>
+                <span style={{ color:C.accent, flexShrink:0, display:'flex' }}>{icon}</span>
+                <span style={{ flex:1, minWidth:0 }}>
+                  <span style={{ display:'block', fontSize:13.5, fontWeight:500, color:C.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{r.name}</span>
+                  {r.sub && <span style={{ display:'block', fontSize:11.5, color:C.faint, marginTop:1 }}>{r.sub}</span>}
+                </span>
+              </button>
+            ))}
+          </div>
+        </>, icon);
+      })()}
+    </div>
+  );
+}
