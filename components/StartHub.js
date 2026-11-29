@@ -5,6 +5,9 @@
 //   Live παρουσίαση:  νέο υλικό ανεβαίνει στα «Προσωρινά» (διαγράφεται μετά από 1 ημέρα).
 //   Συγχώνευση:       όσα αρχεία θέλεις, από οποιαδήποτε πηγή, με σειρά → μένει ΜΟΝΟ το PDF, σε φάκελο.
 //   Δημιουργία (Google Doc) · Δημιουργία εφαρμογής (Δημιουργός εφαρμογών).
+//   Live κουίζ · Ζωντανή συμμετοχή (ψηφοφορία / νέφος λέξεων / σύντομος λόγος) — μόνο όπου δίνονται onQuiz / onLiveExtra.
+//   Ενεργό Live: πράσινο πλαίσιο κάτω από τον χαιρετισμό (Άνοιγμα · QR · Σύνδεσμος · Τερματισμός)·
+//   κάθε νέα ζωντανή ενέργεια ρωτά «Προσθήκη στο ενεργό Live ή Νέο Live;».
 //   Υλικό που ήδη ανήκει στη βιβλιοθήκη μένει όπου είναι.
 // Πηγές: συσκευή · βιβλιοθήκη · φωτογραφία · Google Drive · εφαρμογές (δικές μου / άλλες / πολυμέσα — όχι στη συγχώνευση).
 // Η λογική (ανέβασμα / μητρώο / live / κοινοποίηση / συγχώνευση) βρίσκεται στο pages/index.js — εδώ μόνο UI.
@@ -54,6 +57,10 @@ const I = {
   media: svg(<><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M10 9.5v5l4.5-2.5z" /></>),
   upload: svg(<><path d="M12 15.5V4M7.5 8.5L12 4l4.5 4.5" /><path d="M4.5 15v3a2.5 2.5 0 002.5 2.5h10a2.5 2.5 0 002.5-2.5v-3" /></>),
   appNew: svg(<><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><path d="M17 14v6M14 17h6" /></>),
+  quiz: svg(<><circle cx="12" cy="12" r="8.5" /><path d="M9.6 9.5a2.5 2.5 0 014.8 1c0 1.7-2.4 2-2.4 3.5M12 16.8v.2" /></>),
+  poll: svg(<><path d="M5 20V11M10 20V5M15 20v-6M20 20V9" /></>),
+  cloud2: svg(<path d="M7.5 18.5h10a4 4 0 00.6-7.96A5.5 5.5 0 007.6 9.2 4.7 4.7 0 007.5 18.5z" />),
+  pen: svg(<><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>),
   folder: svg(<path d="M3.5 7a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z" />, 18),
 };
 
@@ -62,6 +69,8 @@ const ACTIONS = {
   share: { title: 'Κοινοποίηση', icon: I.share },
   live:  { title: 'Live παρουσίαση', icon: I.live },
   merge: { title: 'Συγχώνευση', icon: I.merge },
+  quiz:  { title: 'Live κουίζ', icon: I.quiz },
+  join:  { title: 'Ζωντανή συμμετοχή', icon: I.poll },
 };
 
 const greeting = () => {
@@ -80,12 +89,22 @@ const itemSource = (it) => it.from ? it.from : it.source === 'device' ? 'Από 
   : it.source === 'photo' ? 'Φωτογραφίες → ένα PDF' : it.source === 'drive' ? 'Από το Google Drive' : 'Από τη βιβλιοθήκη';
 const baseName = (it) => it.source === 'photo' ? 'Φωτογραφίες' : itemName(it).replace(/\.[^.]+$/, '');
 
-export default function StartHub({ onUpload, onNewApp, userName, isMobile, folders, libraryFiles, myApps, otherApps, mediaItems, onShare, onLive, onMergeMany, onPickDrive, onNewDoc, onMerge, onLiveCenter }) {
+export default function StartHub({ activeLive, onLiveStop, onLiveQr, onQuiz, onLiveExtra, onUpload, onNewApp, userName, isMobile, folders, libraryFiles, myApps, otherApps, mediaItems, onShare, onLive, onMergeMany, onPickDrive, onNewDoc, onMerge, onLiveCenter }) {
   const [action, setAction] = useState(null);     // share | live | merge
   const [step, setStep] = useState('source');     // source | ready | folder | merge-list | merge-save
   const [item, setItem] = useState(null);         // { source, files? , file? }  (κοινοποίηση / live)
   const [mItems, setMItems] = useState([]);       // στοιχεία συγχώνευσης (με σειρά)
   const [upFiles, setUpFiles] = useState([]);     // αρχεία για «Ανέβασμα»
+  const [pendingMode, setPendingMode] = useState(null); // { kind, fn } — αναμονή επιλογής «Προσθήκη / Νέο Live»
+  const [livePill, setLivePill] = useState(false);       // ανοιχτές οι επιλογές του ενεργού Live
+  const [hist, setHist] = useState(null);                // { type, items } — ιστορικό αποτελεσμάτων
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
+  const [quizUrl, setQuizUrl] = useState('');     // Live κουίζ: σύνδεσμος (με #set=… αν υπάρχει)
+  const [quizName, setQuizName] = useState('');
+  const [jType, setJType] = useState(null);       // Ζωντανή συμμετοχή: poll | cloud | text
+  const [jText, setJText] = useState('');         // ερώτηση / εκφώνηση
+  const [jOpts, setJOpts] = useState(['', '']);   // επιλογές ψηφοφορίας
   const [liveMore, setLiveMore] = useState([]);   // επιπλέον αρχεία της Live παρουσίασης (καρτέλες)
   const [adding, setAdding] = useState(false);    // «+ Προσθήκη» άλλου αρχείου στη Live παρουσίαση
   const [mAdding, setMAdding] = useState(false);  // ανοιχτή η επιλογή πηγής για προσθήκη στη συγχώνευση
@@ -111,7 +130,9 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
     return folders.some(f => f.id === last) ? last : (folders[0]?.id || '');
   };
   const start = (a) => {
-    setUpFiles([]);
+    setPendingMode(null); setHist(null);
+    setUpFiles([]); setQuizUrl(''); setQuizName(''); setJType(null); setJText(''); setJOpts(['', '']);
+    if (a === 'quiz' || a === 'join') { setAction(a); setStep(a); setBusy(''); return; }
     if (a === 'upload') { setAction('upload'); setStep('upload'); setBusy(''); setFolderId(defaultFolder()); upRef.current?.click(); return; }
     setLiveMore([]); setAdding(false);
     setPhotoPick(false); setAppsPick(false); setUrlForm(null);
@@ -120,7 +141,7 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
     setStep(a === 'merge' ? 'merge-list' : 'source');
     setMAdding(a === 'merge');
   };
-  const close = () => { if (busy) return; setAction(null); setItem(null); setMItems([]); setLibOpen(false); setAppsList(null); };
+  const close = () => { if (busy) return; setPendingMode(null); setHist(null); setAction(null); setItem(null); setMItems([]); setLibOpen(false); setAppsList(null); };
 
   // Μικρογραφίες φωτογραφιών (κοινοποίηση / live)
   const [thumbs, setThumbs] = useState([]);
@@ -160,8 +181,8 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
   // ── Εκτέλεση ──
   const run = async (kind, fn) => {
     setBusy(kind);
-    try { await fn(); setAction(null); setItem(null); setMItems([]); }
-    catch (e) { alert('Σφάλμα: ' + (e.message || kind)); }
+    try { await fn(); setPendingMode(null); setAction(null); setItem(null); setMItems([]); }
+    catch (e) { alert('Σφάλμα: ' + (e.message || kind)); setPendingMode(null); }
     setBusy('');
   };
   const rememberFolder = () => { try { if (folderId) localStorage.setItem(LS_FOLDER, folderId); } catch {} };
@@ -174,7 +195,48 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
     rememberFolder();
     run('upload', () => onUpload(upFiles, folderId));
   };
-  const doLive = () => run('live', () => onLive([item, ...liveMore]));
+  // Αν υπάρχει ενεργό Live → ρώτα «Προσθήκη ή Νέο»· αλλιώς νέο
+  const liveRun = (kind, fn) => { if (activeLive) setPendingMode({ kind, fn }); else run(kind, () => fn('new')); };
+  const doQuiz = () => { if (quizUrl.trim()) liveRun('quiz', (mode) => onQuiz(quizUrl.trim(), mode)); };
+  const jReady = jType && jText.trim() && (jType !== 'poll' || jOpts.filter(o => o.trim()).length >= 2);
+  const doJoin = () => {
+    if (!jReady) return;
+    const body = jType === 'poll' ? { question: jText.trim(), options: jOpts.map(o => o.trim()).filter(Boolean) } : { prompt: jText.trim() };
+    liveRun('join', (mode) => onLiveExtra(jType, body, mode));
+  };
+  const loadHist = async (type) => {
+    if (hist?.type === type) { setHist(null); return; }
+    try {
+      const r = await fetch(type === 'poll' ? '/api/live-poll?history=1' : '/api/quiz-results?history=1');
+      const d = await r.json();
+      setHist({ type, items: d.items || [] });
+    } catch { setHist({ type, items: [] }); }
+  };
+  const histBlock = (type) => (
+    <div style={{ marginTop:14 }}>
+      <button onClick={() => loadHist(type)}
+        style={{ background:'none', border:'none', padding:'2px', color:C.muted, fontSize:13, fontWeight: hist?.type === type ? 700 : 500, cursor:'pointer', fontFamily:SANS }}>
+        📜 {type === 'poll' ? 'Ιστορικό ψηφοφοριών' : 'Ιστορικό κουίζ'} {hist?.type === type ? '▾' : '▸'}
+      </button>
+      {hist?.type === type && (hist.items.length === 0
+        ? <div style={{ fontSize:12, color:C.faint, margin:'6px 2px' }}>Δεν υπάρχουν αποθηκευμένα αποτελέσματα.</div>
+        : <div style={{ display:'flex', flexDirection:'column', gap:4, marginTop:6, maxHeight:220, overflowY:'auto' }}>
+            {hist.items.map(h => {
+              const isPoll = type === 'poll';
+              const href = (isPoll ? '/poll-view' : '/results') + `?code=${h.code}&t=${h.createdAt}`;
+              const meta = isPoll ? `${h.totalVotes || 0} ψ.` : `${Object.keys(h.students || {}).length} μαθ.`;
+              return (
+                <button key={h.code + ':' + h.createdAt} onClick={() => window.open(href, '_blank')}
+                  style={{ display:'flex', gap:8, alignItems:'center', padding:'8px 10px', background:C.card, border:`1px solid ${C.line}`, borderRadius:10, cursor:'pointer', fontSize:12, textAlign:'left', fontFamily:SANS }}>
+                  <span style={{ flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', color:C.ink }}>{(isPoll ? h.question : h.quizName) || '—'}</span>
+                  <span style={{ color:C.faint, flexShrink:0 }}>{meta} · {new Date(h.createdAt).toLocaleDateString('el-GR')}</span>
+                </button>
+              );
+            })}
+          </div>)}
+    </div>
+  );
+  const doLive = () => liveRun('live', (mode) => onLive([item, ...liveMore], mode));
   const doShare = () => {
     if (isNewItem(item) && step !== 'folder') { setStep('folder'); return; }
     if (isNewItem(item) && !folderId) return;
@@ -335,6 +397,81 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
 
   /* ───────── Περιεχόμενο της ροής ───────── */
   const flowBody = () => {
+    if (pendingMode && activeLive) return <>
+      {hint(`Υπάρχει ήδη ενεργό Live με κωδικό ${activeLive.code}. Πού να μπει;`)}
+      <div style={{ display:'flex', flexDirection:'column', gap:8, marginBottom:14 }}>
+        <button onClick={() => run(pendingMode.kind, () => pendingMode.fn('add'))} disabled={!!busy}
+          style={{ display:'flex', alignItems:'center', gap:12, padding:'14px 16px', borderRadius:14, border:`1px solid ${C.sage}`, background:C.sageSoft, cursor:'pointer', textAlign:'left', fontFamily:SANS }}>
+          <span style={{ fontSize:20 }}>➕</span>
+          <span style={{ flex:1 }}>
+            <span style={{ display:'block', fontSize:15, fontWeight:600, color:C.ink }}>{busy ? '⏳ Προσθήκη…' : `Προσθήκη στο ενεργό Live (${activeLive.code})`}</span>
+            <span style={{ display:'block', fontSize:12, color:C.muted, marginTop:2 }}>Οι μαθητές το βλέπουν ως νέα καρτέλα — ίδιος κωδικός</span>
+          </span>
+        </button>
+        <button onClick={() => run(pendingMode.kind, () => pendingMode.fn('new'))} disabled={!!busy}
+          style={{ display:'flex', alignItems:'center', gap:12, padding:'14px 16px', borderRadius:14, border:`1px solid ${C.line}`, background:C.card, cursor:'pointer', textAlign:'left', fontFamily:SANS }}>
+          <span style={{ fontSize:20 }}>🆕</span>
+          <span style={{ flex:1 }}>
+            <span style={{ display:'block', fontSize:15, fontWeight:600, color:C.ink }}>Νέο Live</span>
+            <span style={{ display:'block', fontSize:12, color:C.muted, marginTop:2 }}>Νέος κωδικός για τους μαθητές</span>
+          </span>
+        </button>
+      </div>
+      {backBtn(() => setPendingMode(null))}
+    </>;
+    // Live κουίζ: εφαρμογή-κουίζ (συλλογή ή σύνδεσμος) → κουίζ + σελίδα αποτελεσμάτων στο Live, QR για τους μαθητές
+    if (action === 'quiz') return <>
+      {hint('Διάλεξε το κουίζ. Στους μαθητές εμφανίζεται QR για να απαντήσουν· στην παρουσίαση μπαίνουν το κουίζ και τα αποτελέσματα σε πραγματικό χρόνο.')}
+      <div style={{ display:'grid', gridTemplateColumns:'1fr', gap:8, marginBottom:12 }}>
+        {srcBtn({ icon:I.globe, title: quizName ? quizName : 'Από τις εφαρμογές', sub: quizName ? 'Επιλεγμένο κουίζ — πάτησε για αλλαγή' : 'Συλλογή ΛΕΒΙΑΘΑΝ', on:() => { setAppsSearch(''); setAppsList('quiz'); }, active: !!quizName })}
+      </div>
+      <div style={{ fontSize:12, fontWeight:600, color:C.muted, margin:'0 2px 6px' }}>…ή επικόλλησε σύνδεσμο κουίζ</div>
+      <input value={quizUrl} onChange={e => { setQuizUrl(e.target.value); setQuizName(''); }} inputMode="url" placeholder="π.χ. …/tropikotita_egkliseis.html#set=T027,T052,…"
+        style={{ width:'100%', padding:'10px 12px', border:`1px solid ${C.line}`, borderRadius:10, fontSize: isMobile ? 16 : 13, background:'#fff', marginBottom:6, boxSizing:'border-box', fontFamily:SANS }} />
+      <div style={{ fontSize:11.5, color:C.faint, margin:'0 2px 14px' }}>Με σταθερό σετ (#set=…) όλοι απαντούν τις ίδιες ερωτήσεις.</div>
+      <div style={{ display:'flex', gap:8 }}>{primaryBtn('Έναρξη κουίζ', doQuiz, !!quizUrl.trim(), busy === 'quiz' && 'Έναρξη…')}</div>
+      {histBlock('quiz')}
+    </>;
+    // Ζωντανή συμμετοχή: ψηφοφορία / νέφος λέξεων / σύντομος λόγος
+    if (action === 'join') {
+      if (!jType) return <>
+        {hint('Οι μαθητές συμμετέχουν από το κινητό τους με QR· τα αποτελέσματα εμφανίζονται ζωντανά στην παρουσίαση.')}
+        <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
+          {[
+            { k:'poll', icon:I.poll, title:'Ψηφοφορία', sub:'Ερώτηση με επιλογές' },
+            { k:'cloud', icon:I.cloud2, title:'Νέφος λέξεων', sub:'Λέξεις που γίνονται σύννεφο' },
+            { k:'text', icon:I.pen, title:'Σύντομος λόγος', sub:'Σύντομες γραπτές απαντήσεις' },
+          ].map(o => srcBtn({ ...o, on:() => { setJType(o.k); setJText(''); setJOpts(['', '']); } }))}
+        </div>
+        {histBlock('poll')}
+      </>;
+      const lbl = jType === 'poll' ? 'Ερώτηση ψηφοφορίας' : 'Εκφώνηση';
+      const ph = jType === 'poll' ? 'π.χ. Ποιο είναι το κεντρικό θέμα του ποιήματος;' : jType === 'cloud' ? 'π.χ. Ποιες έννοιες συνδέετε με τη μοναξιά;' : 'π.χ. Γράψε τη θεματική πρόταση της παραγράφου';
+      return <>
+        <div style={{ fontSize:12, fontWeight:600, color:C.muted, margin:'0 2px 6px' }}>{lbl}</div>
+        <textarea value={jText} onChange={e => setJText(e.target.value)} placeholder={ph} rows={2} autoFocus
+          style={{ width:'100%', padding:'10px 12px', border:`1px solid ${C.line}`, borderRadius:10, fontSize: isMobile ? 16 : 14, background:'#fff', marginBottom:12, boxSizing:'border-box', fontFamily:SANS, resize:'vertical' }} />
+        {jType === 'poll' && <>
+          <div style={{ fontSize:12, fontWeight:600, color:C.muted, margin:'0 2px 6px' }}>Επιλογές</div>
+          <div style={{ display:'flex', flexDirection:'column', gap:6, marginBottom:8 }}>
+            {jOpts.map((o, i) => (
+              <div key={i} style={{ display:'flex', gap:6 }}>
+                <input value={o} onChange={e => setJOpts(p => p.map((x, j) => j === i ? e.target.value : x))} placeholder={'Επιλογή ' + (i + 1)}
+                  style={{ flex:1, minWidth:0, padding:'9px 12px', border:`1px solid ${C.line}`, borderRadius:10, fontSize: isMobile ? 16 : 14, background:'#fff', boxSizing:'border-box', fontFamily:SANS }} />
+                {jOpts.length > 2 && <button onClick={() => setJOpts(p => p.filter((_, j) => j !== i))} title="Αφαίρεση"
+                  style={{ border:'none', background:'none', color:C.faint, cursor:'pointer', fontSize:13, padding:'0 6px' }}>✕</button>}
+              </div>
+            ))}
+          </div>
+          {jOpts.length < 8 && <button onClick={() => setJOpts(p => [...p, ''])}
+            style={{ background:'none', border:'none', color:C.accent, fontSize:13, fontWeight:600, cursor:'pointer', padding:'2px 2px 12px', fontFamily:SANS }}>+ επιλογή</button>}
+        </>}
+        <div style={{ display:'flex', gap:8 }}>
+          {backBtn(() => setJType(null))}
+          {primaryBtn('Έναρξη', doJoin, !!jReady, busy === 'join' && 'Έναρξη…')}
+        </div>
+      </>;
+    }
     // Ανέβασμα: αρχεία συσκευής → φάκελος βιβλιοθήκης
     if (action === 'upload') return <>
       {hint('Αρχεία από τη συσκευή σου — αποθηκεύονται μόνιμα σε φάκελο της βιβλιοθήκης.')}
@@ -468,6 +605,7 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
         .hub-tile:hover{border-color:${C.lineHi}!important;box-shadow:0 4px 16px rgba(40,36,28,0.06);transform:translateY(-1px);}
         .hub-tile:active{transform:scale(0.98);}
         .hub-sheet{animation:hubIn .18s ease-out;}
+        @keyframes hubPulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.4;transform:scale(0.7);}}
         @keyframes hubIn{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:none;}}
       `}</style>
 
@@ -482,15 +620,51 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
         <p style={{ margin:'8px 0 0', fontSize: isMobile ? 14 : 15, color:C.muted }}>Τι θα ετοιμάσουμε σήμερα;</p>
       </div>
 
+      {/* Ενεργό Live */}
+      {activeLive && (() => {
+        const left = activeLive.expiresAt ? activeLive.expiresAt - now : null;
+        if (left !== null && left <= 0) return null;
+        const mins = left !== null ? Math.ceil(left / 60000) : null;
+        const leftTxt = mins === null ? '' : mins >= 60 ? `λήγει σε ${Math.floor(mins / 60)}ω ${mins % 60}′` : `λήγει σε ${mins}′`;
+        const url = (typeof window !== 'undefined' ? window.location.origin : '') + '/live?code=' + activeLive.code;
+        const act = (label, onClick, danger) => (
+          <button onClick={onClick}
+            style={{ flex:1, minWidth:0, padding:'9px 6px', borderRadius:10, border:`1px solid ${danger ? '#f1c4c4' : '#b9d8bf'}`, background:'#fff', color: danger ? '#b91c1c' : '#166534', fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:SANS, whiteSpace:'nowrap' }}>{label}</button>
+        );
+        return (
+          <div style={{ margin: isMobile ? '-6px 0 20px' : '-10px auto 26px', maxWidth:520, background:'#eaf5ec', border:'1px solid #b9d8bf', borderRadius:14, overflow:'hidden' }}>
+            <button onClick={() => setLivePill(v => !v)}
+              style={{ display:'flex', alignItems:'center', gap:10, width:'100%', padding:'10px 14px', background:'none', border:'none', cursor:'pointer', fontFamily:SANS, textAlign:'left' }}>
+              <span style={{ width:9, height:9, borderRadius:'50%', background:'#16a34a', flexShrink:0, animation:'hubPulse 1.5s infinite' }} />
+              <span style={{ fontSize:14, fontWeight:700, color:'#166534' }}>Live {activeLive.code}</span>
+              <span style={{ flex:1, fontSize:12, color:'#3f6b48', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                {activeLive.count ? `· ${activeLive.count} ${activeLive.count === 1 ? 'στοιχείο' : 'στοιχεία'}` : ''}{leftTxt ? ' · ' + leftTxt : ''}
+              </span>
+              <span style={{ color:'#3f6b48', fontSize:12 }}>{livePill ? '▾' : '▸'}</span>
+            </button>
+            {livePill && (
+              <div style={{ display:'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap:6, padding:'0 12px 12px' }}>
+                {act('Άνοιγμα', () => window.open(url, '_blank'))}
+                {act('QR', () => onLiveQr && onLiveQr())}
+                {act('Σύνδεσμος', () => { try { navigator.clipboard.writeText(url); } catch {} })}
+                {onLiveStop && act('Τερματισμός', () => { setLivePill(false); onLiveStop(); }, true)}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Ενέργειες */}
       <Label>Τι θέλεις να κάνεις;</Label>
-      <div style={{ display:'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(3, 1fr)', gap: isMobile ? 10 : 12, marginBottom:14 }}>
+      <div style={{ display:'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : ((onQuiz || onLiveExtra) ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)'), gap: isMobile ? 10 : 12, marginBottom:14 }}>
         <Tile icon={I.upload} title="Ανέβασμα" sub="Αρχεία από τη συσκευή στη βιβλιοθήκη σου" onClick={() => start('upload')} />
         <Tile icon={I.share} title="Κοινοποίηση" sub="Στείλε υλικό σε μαθητές και συνδέσεις" onClick={() => start('share')} />
         <Tile icon={I.live} title="Live παρουσίαση" sub="Παρουσίαση με κωδικό για την τάξη" onClick={() => start('live')} />
         <Tile icon={I.merge} title="Συγχώνευση" sub="Ένωσε αρχεία σε ένα PDF" onClick={() => start('merge')} />
         <Tile icon={I.doc} title="Δημιουργία" sub="Νέο αρχείο — κενό ή από πρότυπο, στο Google Docs" onClick={onNewDoc} tint={C.sageSoft} color={C.sage} />
         <Tile icon={I.appNew} title="Δημιουργία εφαρμογής" sub="Κουίζ και δραστηριότητες από πρότυπα" onClick={onNewApp} tint={C.sageSoft} color={C.sage} />
+        {onQuiz && <Tile icon={I.quiz} title="Live κουίζ" sub="Κουίζ με αποτελέσματα σε πραγματικό χρόνο" onClick={() => start('quiz')} tint="#f3e3f0" color="#8a4a7d" />}
+        {onLiveExtra && <Tile icon={I.poll} title="Ζωντανή συμμετοχή" sub="Ψηφοφορία · Νέφος λέξεων · Σύντομος λόγος" onClick={() => start('join')} tint="#f3e3f0" color="#8a4a7d" />}
       </div>
       <div style={{ display:'flex', flexWrap:'wrap', gap:'4px 18px', justifyContent:'center', marginBottom:24 }}>
         {onLiveCenter && <LinkRow title="Κέντρο Live" onClick={onLiveCenter} />}
@@ -534,13 +708,15 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
       {/* Επιλογή εφαρμογής / πολυμέσου (πάνω από τη ροή) */}
       {appsList && (() => {
         const q = appsSearch.toLowerCase();
-        const rows = appsList === 'mine'
+        const rows = appsList === 'quiz'
+          ? (otherApps || []).map(a => ({ key:a.path, name:a.name, sub:a.folder || '', quiz:a }))
+          : appsList === 'mine'
           ? (myApps || []).map(f => ({ key:f.id, name:f.name, sub:'', it:{ source:'library', file:f, from:'Οι εφαρμογές μου' } }))
           : appsList === 'media'
           ? (mediaItems || []).map(f => ({ key:f.id, name:(f.name || '').replace(/\.url$/i, ''), sub: f.linkUrl ? (() => { try { return new URL(f.linkUrl).hostname.replace(/^www\./, ''); } catch { return 'Σύνδεσμος'; } })() : '', it:{ source:'library', file:f, from:'Πολυμέσα' } }))
           : (otherApps || []).map(a => ({ key:a.path, name:a.name, sub:a.folder || '', it:{ source:'gh', app:a, name:a.name, from:'Άλλες εφαρμογές' } }));
         const shown = rows.filter(r => !q || (r.name || '').toLowerCase().includes(q) || (r.sub || '').toLowerCase().includes(q));
-        const title = appsList === 'mine' ? 'Οι εφαρμογές μου' : appsList === 'media' ? 'Πολυμέσα' : 'Άλλες εφαρμογές';
+        const title = appsList === 'quiz' ? 'Διάλεξε κουίζ' : appsList === 'mine' ? 'Οι εφαρμογές μου' : appsList === 'media' ? 'Πολυμέσα' : 'Άλλες εφαρμογές';
         const icon = appsList === 'mine' ? I.star : appsList === 'media' ? I.media : I.globe;
         return sheet(title, () => setAppsList(null), <>
           <input type="search" value={appsSearch} onChange={e => setAppsSearch(e.target.value)} placeholder="Αναζήτηση…"
@@ -548,7 +724,7 @@ export default function StartHub({ onUpload, onNewApp, userName, isMobile, folde
           <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
             {shown.length === 0 && <div style={{ padding:16, textAlign:'center', color:C.faint, fontSize:13 }}>Δεν υπάρχει τίποτα εδώ</div>}
             {shown.slice(0, 300).map(r => (
-              <button key={r.key} onClick={() => { setAppsList(null); gotItem(r.it); }}
+              <button key={r.key} onClick={() => { setAppsList(null); if (r.quiz) { setQuizUrl(window.location.origin + '/apps/' + String(r.quiz.path || '').split('/').map(encodeURIComponent).join('/')); setQuizName(r.name); } else gotItem(r.it); }}
                 style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 12px', borderRadius:12, border:`1px solid ${C.line}`, background:C.card, cursor:'pointer', textAlign:'left', fontFamily:SANS }}>
                 <span style={{ color:C.accent, flexShrink:0, display:'flex' }}>{icon}</span>
                 <span style={{ flex:1, minWidth:0 }}>
