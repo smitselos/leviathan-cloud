@@ -1426,6 +1426,13 @@ export default function Home() {
   const markInboxSeen = async (fileId) => {
     try { await fetch('/api/network', { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action:'seen', fileId }) }); await loadNetwork(); } catch(e) {}
   };
+  // Αφαίρεση εισερχομένου ΜΟΝΟ από τα δικά μου εισερχόμενα
+  const removeInboxItem = async (item) => {
+    if (!confirm('Αφαίρεση του «' + (item.fileName || 'στοιχείου') + '» από τα εισερχόμενά σου;\n\nΟ αποστολέας δεν επηρεάζεται. Αν το έχεις αποθηκεύσει σε φάκελο, το αντίγραφό σου μένει.')) return;
+    setNetworkData((p) => ({ ...p, inbox: (p.inbox || []).filter((i) => !(i.fileId === item.fileId && i.fromEmail === item.fromEmail)) }));
+    try { await fetch('/api/network', { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action:'removeInbox', fileId: item.fileId, fromEmail: item.fromEmail }) }); } catch (e) {}
+    loadNetwork();
+  };
   const saveInboxToDrive = async (fileId, fileName, targetFolderId) => {
     if (!session?.accessToken) return;
     setBusy('inbox-save');
@@ -3406,6 +3413,7 @@ export default function Home() {
                           style={{ ...btn('mini'), fontSize:12 }}>Άνοιγμα →</button>
                         <button onClick={()=>{ markInboxSeen(item.fileId); window.open(`https://drive.google.com/uc?id=${item.fileId}&export=download`,'_blank'); }} style={{ ...btn('mini'), fontSize:12 }}>⬇ Λήψη</button>
                         <button onClick={()=> setInboxSaveTarget(inboxSaveTarget===key?null:key)} disabled={busy==='inbox-save'} style={{ ...btn('mini'), fontSize:12, color:'#15803d' }}>{busy==='inbox-save'?'…':'📁 Αποθήκευση'}</button>
+                        <button onClick={()=> removeInboxItem(item)} style={{ ...btn('mini'), fontSize:12, color:'#b91c1c' }} title="Αφαίρεση μόνο από τα δικά σου εισερχόμενα">✕ Αφαίρεση</button>
                       </div>
                       {inboxSaveTarget===key && (
                         <div style={{ marginTop:10, padding:10, background:'#f9fafb', borderRadius:12, border:'1px solid #e5e7eb' }}>
