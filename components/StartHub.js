@@ -15,20 +15,27 @@
 import { useState, useRef, useEffect } from 'react';
 
 // ── Χρώματα: ζεστό, ήρεμο ύφος (κρεμ φόντο, σερίφ τίτλοι, τερακότα έμφαση) ──
+// Παλέτα ΛΕΒΙΑΘΑΝ Cloud (ίδια με τις υπόλοιπες σελίδες: κρεμ · ροδακινί · μουσταρδί)
 const C = {
-  paper:  '#faf9f5',
+  paper:  '#f9f9f8',
   card:   '#ffffff',
-  line:   '#e8e4d8',
-  lineHi: '#d9d3c1',
-  ink:    '#2f2b22',
-  muted:  '#7a7464',
-  faint:  '#a59f8e',
-  accent: '#c96442',
-  accentSoft: '#f6e6de',
-  sage:   '#5f7a5a',
-  sageSoft: '#e8efe4',
+  line:   '#ebebeb',
+  lineHi: '#e0e0e0',
+  ink:    '#1a1a1a',
+  muted:  '#6b6b80',
+  faint:  '#aeaeb8',
+  accent: '#c97b5a',
+  accentSoft: '#fae0cc',
+  sage:   '#a68a2e',
+  sageSoft: '#f0e4a8',
 };
-const SERIF = "ui-serif, Georgia, 'Times New Roman', serif";
+// Τόνοι καρτών (όπως οι κάρτες της Βιβλιοθήκης)
+const TONE = {
+  cream:   { bg:'#f7f3e8', text:'#3d3a2e', deep:'#8a7d4a' },
+  peach:   { bg:'#fae0cc', text:'#5c3826', deep:'#c97b5a' },
+  mustard: { bg:'#f0e4a8', text:'#4a3f1a', deep:'#a68a2e' },
+};
+const SERIF = "ui-sans-serif, system-ui, -apple-system, sans-serif"; // στο cloud: χωρίς σερίφ, όπως οι άλλες σελίδες
 const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif";
 const LS_FOLDER = 'lev_hub_folder';
 const DOC_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -267,16 +274,19 @@ export default function StartHub({ onOpenCard, onSaveOpen, onMergeQuestions, act
   };
 
   /* ───────── Δομικά στοιχεία ───────── */
-  const Tile = ({ icon, title, sub, onClick, tint = C.accentSoft, color = C.accent }) => (
-    <button onClick={onClick} className="hub-tile"
-      style={{ display:'flex', flexDirection:'column', alignItems:'flex-start', gap:12, padding: isMobile ? '16px 14px' : '20px 18px', background:C.card, border:`1px solid ${C.line}`, borderRadius:16, cursor:'pointer', textAlign:'left', fontFamily:SANS, minWidth:0 }}>
-      <span style={{ width:42, height:42, borderRadius:12, background:tint, color, display:'flex', alignItems:'center', justifyContent:'center' }}>{icon}</span>
-      <span style={{ minWidth:0 }}>
-        <span style={{ display:'block', fontSize:15, fontWeight:600, color:C.ink }}>{title}</span>
-        <span style={{ display:'block', fontSize:12.5, color:C.muted, marginTop:3, lineHeight:1.4 }}>{sub}</span>
-      </span>
-    </button>
-  );
+  const Tile = ({ icon, title, sub, onClick, tone = 'peach', tint, color }) => {
+    const t = TONE[tone] || TONE.peach;
+    return (
+      <button onClick={onClick} className="hub-tile"
+        style={{ display:'flex', flexDirection:'column', alignItems:'flex-start', gap:12, padding: isMobile ? '18px 16px' : '22px 22px', background:`linear-gradient(135deg, rgba(255,255,255,0.40) 0%, rgba(255,255,255,0.12) 45%, transparent 65%), ${tint || t.bg}`, border:'none', borderRadius:22, cursor:'pointer', textAlign:'left', fontFamily:SANS, minWidth:0 }}>
+        <span style={{ width:44, height:44, borderRadius:14, background:'rgba(255,255,255,0.55)', color: color || t.deep, display:'flex', alignItems:'center', justifyContent:'center' }}>{icon}</span>
+        <span style={{ minWidth:0 }}>
+          <span style={{ display:'block', fontSize:16, fontWeight:700, color: t.text, letterSpacing:'-0.01em' }}>{title}</span>
+          <span style={{ display:'block', fontSize:12.5, color: t.text, opacity:0.75, marginTop:3, lineHeight:1.4 }}>{sub}</span>
+        </span>
+      </button>
+    );
+  };
   const LinkRow = ({ title, onClick }) => (
     <button onClick={onClick} style={{ background:'none', border:'none', padding:'4px 2px', color:C.muted, fontSize:13, cursor:'pointer', fontFamily:SANS, textDecoration:'underline', textDecorationColor:C.lineHi, textUnderlineOffset:3 }}>{title}</button>
   );
@@ -290,7 +300,7 @@ export default function StartHub({ onOpenCard, onSaveOpen, onMergeQuestions, act
         style={{ background:C.paper, width:'100%', maxWidth:480, maxHeight: isMobile ? '88vh' : '86vh', overflowY:'auto', borderRadius: isMobile ? '20px 20px 0 0' : 20, boxShadow:'0 24px 60px rgba(40,36,28,0.22)', padding: isMobile ? '18px 16px calc(18px + env(safe-area-inset-bottom))' : '22px 22px 20px' }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:16 }}>
           {icon && <span style={{ width:32, height:32, borderRadius:10, background:C.accentSoft, color:C.accent, display:'flex', alignItems:'center', justifyContent:'center' }}>{icon}</span>}
-          <div style={{ flex:1, fontFamily:SERIF, fontSize:20, color:C.ink }}>{title}</div>
+          <div style={{ flex:1, fontFamily:SANS, fontSize:18, fontWeight:700, color:C.ink }}>{title}</div>
           <button onClick={onClose} title="Κλείσιμο" style={{ width:32, height:32, borderRadius:10, border:`1px solid ${C.line}`, background:C.card, color:C.muted, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}>{I.close}</button>
         </div>
         {children}
@@ -651,7 +661,7 @@ export default function StartHub({ onOpenCard, onSaveOpen, onMergeQuestions, act
     <div style={{ maxWidth:760, margin:'0 auto', fontFamily:SANS, color:C.ink }}>
       <style>{`
         .hub-tile{transition:border-color .15s, box-shadow .15s, transform .15s;}
-        .hub-tile:hover{border-color:${C.lineHi}!important;box-shadow:0 4px 16px rgba(40,36,28,0.06);transform:translateY(-1px);}
+        .hub-tile:hover{box-shadow:0 4px 12px rgba(0,0,0,0.06);transform:translateY(-1px);}
         .hub-tile:active{transform:scale(0.98);}
         .hub-sheet{animation:hubIn .18s ease-out;}
         @keyframes hubPulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:0.4;transform:scale(0.7);}}
@@ -663,7 +673,7 @@ export default function StartHub({ onOpenCard, onSaveOpen, onMergeQuestions, act
         <div style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', width:40, height:40, borderRadius:12, background:C.accentSoft, color:C.accent, marginBottom:14 }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8z" /></svg>
         </div>
-        <h1 style={{ fontFamily:SERIF, fontWeight:400, fontSize: isMobile ? 27 : 36, letterSpacing:-0.3, margin:0, color:C.ink }}>
+        <h1 style={{ fontFamily:SANS, fontWeight:600, fontSize: isMobile ? 24 : 30, letterSpacing:'-0.01em', margin:0, color:C.ink }}>
           {greeting()}{userName ? ', ' + userName : ''}
         </h1>
         <p style={{ margin:'8px 0 0', fontSize: isMobile ? 14 : 15, color:C.muted }}>Τι θα ετοιμάσουμε σήμερα;</p>
@@ -706,12 +716,12 @@ export default function StartHub({ onOpenCard, onSaveOpen, onMergeQuestions, act
       {/* Ενέργειες */}
       <Label>Τι θέλεις να κάνεις;</Label>
       <div style={{ display:'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : ((onQuiz || onLiveExtra) ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)'), gap: isMobile ? 10 : 12, marginBottom:14 }}>
-        <Tile icon={I.upload} title="Ανέβασμα" sub="Αρχεία από τη συσκευή στη βιβλιοθήκη σου" onClick={() => start('upload')} />
-        <Tile icon={I.share} title="Διαμοιρασμός" sub="Στείλε υλικό σε μαθητές και συνδέσεις" onClick={() => start('share')} />
-        <Tile icon={I.live} title="Live παρουσίαση" sub="Παρουσίαση με κωδικό για την τάξη" onClick={() => start('live')} />
-        <Tile icon={I.pen} title="Επεξεργασία" sub="Καρτέλα αρχείου · Συγχώνευση · Εφαρμογή" onClick={() => start('edit')} />
-        <Tile icon={I.doc} title="Δημιουργία" sub="Νέο αρχείο — κενό ή από πρότυπο, στο Google Docs" onClick={onNewDoc} tint={C.sageSoft} color={C.sage} />
-        <Tile icon={I.appNew} title="Δημιουργία εφαρμογής" sub="Κουίζ και δραστηριότητες από πρότυπα" onClick={onNewApp} tint={C.sageSoft} color={C.sage} />
+        <Tile icon={I.upload} title="Ανέβασμα" sub="Αρχεία από τη συσκευή στη βιβλιοθήκη σου" onClick={() => start('upload')} tone="cream" />
+        <Tile icon={I.share} title="Διαμοιρασμός" sub="Στείλε υλικό σε μαθητές και συνδέσεις" onClick={() => start('share')} tone="peach" />
+        <Tile icon={I.live} title="Live παρουσίαση" sub="Παρουσίαση με κωδικό για την τάξη" onClick={() => start('live')} tone="mustard" />
+        <Tile icon={I.pen} title="Επεξεργασία" sub="Καρτέλα αρχείου · Συγχώνευση · Εφαρμογή" onClick={() => start('edit')} tone="cream" />
+        <Tile icon={I.doc} title="Δημιουργία" sub="Νέο αρχείο — κενό ή από πρότυπο, στο Google Docs" onClick={onNewDoc} tone="peach" />
+        <Tile icon={I.appNew} title="Δημιουργία εφαρμογής" sub="Κουίζ και δραστηριότητες από πρότυπα" onClick={onNewApp} tone="mustard" />
         {onQuiz && <Tile icon={I.quiz} title="Live κουίζ" sub="Κουίζ με αποτελέσματα σε πραγματικό χρόνο" onClick={() => start('quiz')} tint="#f3e3f0" color="#8a4a7d" />}
         {onLiveExtra && <Tile icon={I.poll} title="Ζωντανή συμμετοχή" sub="Ψηφοφορία · Νέφος λέξεων · Σύντομος λόγος" onClick={() => start('join')} tint="#f3e3f0" color="#8a4a7d" />}
       </div>
