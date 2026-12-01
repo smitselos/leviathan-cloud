@@ -733,7 +733,13 @@ export default function StartHub({ onOpenCard, onSaveOpen, onMergeQuestions, act
       {/* Λογότυπο ΛΕΒΙΑΘΑΝ στο κάτω μέρος της Αρχικής */}
       <div style={{ textAlign:'center', padding: isMobile ? '8px 0 18px' : '16px 0 28px' }}>
         {/* Το αρχικό λογότυπο ΛΕΒΙΑΘΑΝ (κανονικά χρώματα, με τον υπότιτλο «EDUCATIONAL CLOUD») */}
-        <img src="/logo-cloud.png" alt="Leviathan — Educational Cloud" style={{ height: isMobile ? 110 : 140, maxWidth:"85%", objectFit:"contain" }} />
+        <img src="/logo-cloud.png" alt="Leviathan" style={{ height: isMobile ? 92 : 116, maxWidth:"85%", objectFit:"contain" }} />
+        {/* Ο υπότιτλος ως κείμενο (στο αρχικό γαλάζιο) ώστε να διαβάζεται καθαρά σε κάθε μέγεθος */}
+        <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:10, marginTop:8 }}>
+          <span style={{ width: isMobile ? 28 : 40, height:1.5, background:'#1db5c7' }} />
+          <span style={{ fontFamily:SANS, fontSize: isMobile ? 12 : 13.5, fontWeight:700, letterSpacing: isMobile ? 2.5 : 3.5, color:'#1db5c7' }}>EDUCATIONAL CLOUD</span>
+          <span style={{ width: isMobile ? 28 : 40, height:1.5, background:'#1db5c7' }} />
+        </div>
       </div>
 
       <input ref={upRef} type="file" multiple style={{ display:'none' }} onChange={pickUpload} />
