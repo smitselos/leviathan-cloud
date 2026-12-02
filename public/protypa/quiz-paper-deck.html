@@ -728,6 +728,7 @@ body,#startScreen,.quiz-topbar,.quiz-bottom{background:var(--cream);}
       <div class="pm-decks" id="pmDecks"></div>
       <div class="pm-links"><a id="pmAll">Όλες</a><a id="pmNone">Καμία</a></div>
       <div class="pm-sum" id="pmSum"></div>
+      <div class="pm-toggle-row" id="pmTextsRow" style="margin-top:8px;display:none"><label for="pmTexts">Κείμενο/κείμενα αναφοράς πριν από τις ερωτήσεις</label><label class="pm-switch"><input type="checkbox" id="pmTexts" checked><span class="pm-slider"></span></label></div>
       <div class="pm-toggle-row" style="margin-top:8px"><label for="pmDeckHead">Τίτλος ενότητας πριν από τις ερωτήσεις της</label><label class="pm-switch"><input type="checkbox" id="pmDeckHead" checked><span class="pm-slider"></span></label></div>
       <div class="pm-toggle-row"><label for="pmShuffle">Ανακάτεμα σειράς ερωτήσεων</label><label class="pm-switch"><input type="checkbox" id="pmShuffle"><span class="pm-slider"></span></label></div>
       <div class="pm-toggle-row"><label for="pmKey">Λύσεις σε ξεχωριστή σελίδα στο τέλος</label><label class="pm-switch"><input type="checkbox" id="pmKey"><span class="pm-slider"></span></label></div>
@@ -812,6 +813,11 @@ const LEV_COPY='ΛΕΒΙΑΘΑΝ '+LEV_YEAR+(LEV_AUTHOR?' · '+LEV_AUTHOR:'');
 const LABS=['Α','Β','Γ','Δ','Ε','ΣΤ','Ζ','Η'];
 const TYPE_LBL={mcq:'● Πολλαπλής επιλογής',tf:'◐ Σωστό / Λάθος',drag:'⇄ Αντιστοίχιση',gap:'▭ Συμπλήρωση κενών',click:'☝ Επιλογή λέξεων',order:'⇅ Αναδιάταξη',sort:'▤ Ταξινόμηση',cw:'✎ Σταυρόλεξο'};
 const DECKS=(QUIZ.decks||[]).filter(d=>d&&Array.isArray(d.qs)&&d.qs.length);
+// Προαιρετικά κείμενα αναφοράς (μόνο για την εκτύπωση): [{title, src, body}] — body: παράγραφοι με κενή γραμμή, **έντονα**, *πλάγια*
+const TEXTS=(Array.isArray(QUIZ.texts)?QUIZ.texts:[]).filter(t=>t&&String(t.body||'').trim());
+// Συνδεδεμένα αρχεία της Βιβλιοθήκης του ΛΕΒΙΑΘΑΝ: [{id, name, pages}] — pages: «1», «1-2», «1,3» (κενό = όλες)
+const TEXT_FILES=(Array.isArray(QUIZ.textFiles)?QUIZ.textFiles:[]).filter(t=>t&&t.id);
+if(TEXTS.length||TEXT_FILES.length){ const r=document.getElementById('pmTextsRow'); if(r) r.style.display=''; }
 
 /* ── Βοηθητικά ── */
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -1595,7 +1601,84 @@ function prQuestion(q,num,s){
   if(s.showLines && (q.t==='gap'||q.t==='click')){ h+=`<div class="pq-lines">`+'<div class="pq-line"></div>'.repeat(s.linesCount)+`</div>`; }
   return { html:h+`</div>`, key };
 }
-function printWorksheet(s){
+const PDFJS_V='3.11.174', PDFJS_CDN='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/'+PDFJS_V+'/';
+function loadPdfJs(){
+  if(window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return new Promise((ok,ko)=>{ const sc=document.createElement('script'); sc.src=PDFJS_CDN+'pdf.min.js';
+    setTimeout(()=>ko(new Error('timeout pdf.js')),20000);
+    sc.onload=()=>{ try{ window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS_CDN+'pdf.worker.min.js'; ok(window.pdfjsLib);}catch(e){ko(e);} };
+    sc.onerror=()=>ko(new Error('pdf.js')); document.head.appendChild(sc); });
+}
+function pageList(spec,n){
+  const out=[]; String(spec||'').split(',').map(x=>x.trim()).filter(Boolean).forEach(x=>{
+    const m=x.match(/^(\d+)\s*[-–]\s*(\d+)$/); if(m){ for(let k=+m[1];k<=+m[2];k++) out.push(k); } else if(/^\d+$/.test(x)) out.push(+x); });
+  const ok=(out.length?out:Array.from({length:n},(_,i)=>i+1)).filter((k,i,a)=>k>=1&&k<=n&&a.indexOf(k)===i);
+  return ok.slice(0,6); // όριο 6 σελίδων ανά αρχείο
+}
+// Φέρνει τα συνδεδεμένα αρχεία (μέσω του ΛΕΒΙΑΘΑΝ) → σελίδες ως εικόνες. Αποτυχία = απλώς παραλείπονται.
+// iPhone/iPad ως εφαρμογή αρχικής οθόνης: το φύλλο το πιάνει το /apps/lib/lev-print.js (→ PDF → Κοινοποίηση).
+// Εκεί ΔΕΝ ανοίγουμε δικό μας παράθυρο (θα άνοιγε έξω από την εφαρμογή και θα έμενε στη «Φόρτωση…»).
+const LEV_IOS_APP=(()=>{ try{
+  if(/[?&#]levpdf=1\b/.test(location.href)) return true;
+  const ua=navigator.userAgent||'', ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const sa=w=>{ try{ return w.navigator.standalone===true||!!(w.matchMedia&&w.matchMedia('(display-mode: standalone)').matches); }catch(e){ return false; } };
+  let st=sa(window); try{ if(!st&&window.top&&window.top!==window) st=sa(window.top); }catch(e){}
+  return ios&&st; }catch(e){ return false; } })();
+function levBusy(m){ // μικρό μήνυμα μέσα στη σελίδα (όταν δεν ανοίγουμε παράθυρο)
+  let el=document.getElementById('levBusyMsg');
+  if(m==null){ if(el) el.remove(); return; }
+  if(!el){ el=document.createElement('div'); el.id='levBusyMsg';
+    el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom));z-index:2147483646;background:#1a1a1a;color:#fff;padding:10px 18px;border-radius:12px;font:600 13px -apple-system,BlinkMacSystemFont,sans-serif;max-width:90vw;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+    document.body.appendChild(el); }
+  el.textContent='⏳ '+m;
+}
+const withTimeout=(pr,ms,why)=>Promise.race([pr,new Promise((_,ko)=>setTimeout(()=>ko(new Error(why)),ms))]);
+async function textFilePages(progress){
+  const imgs=[], miss=[];
+  let lib=null;
+  for(const t of TEXT_FILES){
+    const nm=t.name||'κείμενο';
+    try{
+      progress&&progress('Λήψη «'+nm+'» από τη Βιβλιοθήκη…');
+      const ac=new AbortController(); const tm=setTimeout(()=>ac.abort(),30000);
+      let r;
+      try{ r=await fetch('/api/file/'+encodeURIComponent(t.id),{credentials:'same-origin',signal:ac.signal}); }
+      catch(e){ throw new Error(e.name==='AbortError'?'η λήψη άργησε πολύ (πάνω από 30″)':'δεν υπάρχει σύνδεση με τον ΛΕΒΙΑΘΑΝ'); }
+      finally{ clearTimeout(tm); }
+      if(r.status===401||r.status===403) throw new Error('χρειάζεται να ανοίξεις την εφαρμογή μέσα από τον ΛΕΒΙΑΘΑΝ, συνδεδεμένος');
+      if(r.status===413||r.status===500) throw new Error('το αρχείο είναι πιθανόν πολύ μεγάλο (όριο ≈ 4 MB) ή δεν βρέθηκε');
+      if(!r.ok) throw new Error('σφάλμα διακομιστή ('+r.status+')');
+      if(!/pdf/i.test(r.headers.get('content-type')||'')) throw new Error('δεν είναι PDF ή έγγραφο που μετατρέπεται σε PDF');
+      const buf=new Uint8Array(await withTimeout(r.arrayBuffer(),30000,'η λήψη άργησε πολύ'));
+      progress&&progress('Προετοιμασία σελίδων «'+nm+'»…');
+      lib=lib||await loadPdfJs().catch(()=>{ throw new Error('δεν φορτώθηκε το εργαλείο PDF (έλεγξε τη σύνδεση στο διαδίκτυο)'); });
+      const pdf=await withTimeout(lib.getDocument({data:buf}).promise,30000,'το PDF δεν άνοιξε');
+      const list=pageList(t.pages,pdf.numPages);
+      for(const [ix,k] of list.entries()){
+        progress&&progress('«'+nm+'»: σελίδα '+(ix+1)+' από '+list.length+'…');
+        const pg=await pdf.getPage(k), vp=pg.getViewport({scale:2});
+        const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height;
+        const cx=cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height);
+        await pg.render({canvasContext:cx,viewport:vp}).promise;
+        imgs.push(cv.toDataURL('image/jpeg',0.88));
+      }
+    }catch(e){ miss.push({name:nm, why:(e&&e.message)||'άγνωστο σφάλμα'}); }
+  }
+  return {imgs,miss};
+}
+async function printWorksheet(s){
+  // Συνδεδεμένα αρχεία: το παράθυρο ανοίγει ΑΜΕΣΩΣ (αλλιώς ο browser το μπλοκάρει), γεμίζει μετά
+  const wantFiles=TEXT_FILES.length && document.getElementById('pmTexts')?.checked;
+  let pw=null, filePages={imgs:[],miss:[]};
+  if(wantFiles){
+    pw=LEV_IOS_APP?null:window.open('','_blank');
+    const say=LEV_IOS_APP?levBusy:(m)=>{ try{ if(pw&&!pw.closed){ pw.document.title='Φόρτωση…'; pw.document.body.innerHTML='<p style="font:16px sans-serif;padding:30px;color:#555">⏳ '+esc(m)+'</p>'; } }catch(e){} };
+    try{ pw&&pw.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body></body></html>'); pw&&pw.document.close(); }catch(e){}
+    say('Φόρτωση κειμένων από τη Βιβλιοθήκη…');
+    filePages=await textFilePages(say);
+    if(LEV_IOS_APP){ levBusy(null);
+      if(filePages.miss.length) alert('Δεν προστέθηκε: '+filePages.miss.map(m=>'«'+m.name+'» — '+m.why).join(' · ')+'.\nΤο φύλλο θα τυπωθεί χωρίς αυτό.'); }
+  }
   // Ερωτήσεις των επιλεγμένων ενοτήτων
   let blocks=s.decks.map(i=>({d:DECKS[i],i,qs:DECKS[i].qs.slice()}));
   if(s.shuffle){ const all=shuffle(blocks.flatMap(b=>b.qs)); blocks=[{d:null,qs:all}]; }
@@ -1604,6 +1687,13 @@ function printWorksheet(s){
     if(s.deckHead && b.d && s.decks.length>0) body+=`<div class="pdeck">${esc(b.d.label||('Ενότητα '+(b.i+1)))}${b.d.ktitle?' — <i>'+fmt(b.d.ktitle)+'</i>':''}${b.d.author?' <small>('+esc(b.d.author)+')</small>':''}</div>`;
     b.qs.forEach(q=>{ num++; const r=prQuestion(q,num,s); body+=r.html; keys.push(`<div class="pkey"><b>${num}.</b> ${r.key||'—'}</div>`); });
   });
+  let textsHtml='';
+  if(TEXTS.length && document.getElementById('pmTexts')?.checked){
+    textsHtml='<div class="ptexts">'+TEXTS.map((t,k)=>
+      `<div class="ptext"><div class="ptext-h">${TEXTS.length>1?'ΚΕΙΜΕΝΟ '+(k+1):'ΚΕΙΜΕΝΟ'}${t.title?' — '+fmt(t.title):''}</div>`+
+      (t.src?`<div class="ptext-src">${fmt(t.src)}</div>`:'')+
+      String(t.body).split(/\n\s*\n/).map(par=>`<p class="ptext-p">${fmt(par.trim())}</p>`).join('')+`</div>`).join('')+'</div>';
+  }
   const appUrl=/^https?:$/.test(location.protocol)?location.origin+location.pathname:'';
   const qrSrc=appUrl?'https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=4&data='+encodeURIComponent(appUrl):'';
   const corner=s.logoUrl?`<td rowspan="2" style="text-align:right;vertical-align:middle;padding-left:10px;width:${s.logoW}px"><img src="${esc(s.logoUrl)}" style="width:${s.logoW}px;height:${s.logoH==='auto'?'auto':s.logoH+'px'};object-fit:contain" onerror="this.style.display='none'"></td>`
@@ -1651,22 +1741,34 @@ body{font-family:${s.font};font-size:${fs};color:#000;padding:${s.marginV} ${s.m
 .pq-clues small{color:#555}
 .pq-lines{margin-top:10px}
 .pq-line{border-bottom:1px solid #aaa;height:24px;margin-bottom:2px}
+.ptexts{margin:4px 0 16px}
+.ptext{margin-bottom:12px}
+.ptext-h{font-weight:bold;margin-bottom:2px}
+.ptext-src{font-style:italic;color:#444;font-size:calc(${fs} - 1pt);margin-bottom:5px}
+.ptext-p{text-align:justify;text-indent:1.2em;line-height:${lh};margin-bottom:4px}
 .pkey-page{page-break-before:always}
+.ptext-pg{page-break-after:always;text-align:center}
+.ptext-pg img{width:100%;height:auto;display:block}
+@media print{.ptext-pg img{max-height:calc(100vh - 2px);width:auto;max-width:100%;margin:0 auto}}
 .pkey{margin-bottom:5px;line-height:${lh}}
 ${tight?`.hdr-table{margin-bottom:4px}.hdr-table td{padding:1px 0}.hdr-line{margin-bottom:6px}.print-title{margin-bottom:3px}.print-instr{line-height:${lh};margin-bottom:3px}.print-score{margin-bottom:6px}.pq-excerpt{margin-bottom:3px;padding:1px 0}.pq-num{margin-bottom:1px}.pq-q{margin-bottom:3px}.pq-yn,.pq-opts,.pq-dd{margin-top:2px}.pq-dd th,.pq-dd td{padding:2px 6px}.pq-dd-ans{margin-top:3px}.pq-lines{margin-top:4px}`:''}
 ${s.watermark?`.watermark{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-45deg);font-size:80pt;font-weight:900;color:${s.watermarkColor};opacity:${s.watermarkOpacity};white-space:nowrap;pointer-events:none;z-index:9999;letter-spacing:8px}`:''}
 </style></head><body>
 ${s.watermark?`<div class="watermark">${esc(s.watermarkText)}</div>`:''}
+${filePages.miss.length?`<div class="no-print" style="font-family:sans-serif;font-size:14px;background:#fff4e5;border:1px solid #f0c27a;border-radius:8px;padding:12px 14px;margin:0 0 16px;color:#7a4b00">⚠️ Δεν προστέθηκε ${filePages.miss.map(m=>`«${esc(m.name)}» — ${esc(m.why)}`).join('· ')}. Το φύλλο τυπώνεται χωρίς αυτό.</div>`:''}
+${filePages.imgs.map(src=>`<div class="ptext-pg pa-page"><img src="${src}" alt="Κείμενο αναφοράς"></div>`).join('')}
 ${hdr}
 <div class="print-title">${esc(s.title)}</div>
 ${s.instructions?`<p class="print-instr">${esc(s.instructions)}</p>`:''}
 ${s.score?`<p class="print-score">${esc(s.score)}</p>`:''}
+${textsHtml}
 ${body}
 ${s.key?`<div class="pkey-page"><div class="print-title">${esc(s.title)} — Λύσεις</div>${keys.join('')}</div>`:''}
 <button class="no-print" onclick="setTimeout(function(){window.print()},300)" style="position:fixed;top:20px;right:20px;padding:12px 24px;font-size:15px;background:#C15F3C;color:#fff;border:none;border-radius:8px;cursor:pointer;font-family:sans-serif">🖨️ Εκτύπωση / PDF</button>
 </body></html>`;
+  if(pw&&!pw.closed){ try{ pw.document.open(); pw.document.write(html); pw.document.close(); return; }catch(e){} }
   const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
-  const w=window.open(url,'_blank');
+  const w=pw&&!pw.closed?(pw.location.href=url,pw):window.open(url,'_blank');
   if(!w){ const a=document.createElement('a'); a.href=url; a.target='_blank'; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove(); }
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
